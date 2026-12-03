@@ -1,0 +1,187 @@
+# DoRightNow Implementation Plan
+
+This is the progress checklist for developing the app in this repository. Work through the phases in order unless a dependency or documented decision requires a change. The feature specifications and product vision linked below remain the detailed sources of product scope and acceptance criteria.
+
+## How to track progress
+
+- Change `[ ]` to `[x]` only when the task is complete and its outcome has been verified; keep parent tasks unchecked until all their child tasks are complete.
+- For implementation tasks, record the test, build, platform, or other evidence used to verify completion in the Progress Log.
+- Resolve an item under **Pending decisions** by writing the chosen decision and rationale in the relevant feature specification before relying on it in implementation. Do not treat an alternative as approved by default.
+- If scope or order changes, update this plan and the relevant specification together. Keep completed items checked unless later work invalidates them; if so, explain why in the log.
+- Use one checkbox per independently verifiable task or decision. Add dated log entries; do not erase earlier entries.
+
+## Project context and starting point
+
+- Target project directory: this repository (currently contains `flutter.create`, an empty app-template marker).
+- Confirmed technology decisions: Flutter/Dart and SQLite, as recorded in `docs/features/08-persistence-and-local-data.md`.
+- The other technology and product alternatives in the vision/specifications remain open until explicitly decided.
+- The following documentation review was completed while creating this plan:
+  - [x] Read `PRODUCT_VISION_AND_WINDOWS_LINUX_PUBLISHING.md`.
+  - [x] Read `docs/features/README.md` and feature specifications 01–11.
+- No application implementation has been verified yet; the app scaffold, feature work, tests, and release artifacts below remain unchecked.
+
+## Phase 0 — Resolve product and platform decisions
+
+Record decisions in the relevant specification before implementing behavior that depends on them.
+
+- [x] Define the supported Windows versions and Linux distribution, desktop-environment, and X11/Wayland matrix; identify which integrations are supported or best-effort.
+- [x] Decide MVP scope and release expectations, including which features can be deferred when a platform integration is unavailable.
+- [x] Tasks and notes (`01-tasks-and-notes.md`): define task states, deletion/archive behavior and its effect on sessions, priority levels/order, date and time-zone semantics, reminder recurrence, tags/projects, “Upcoming,” and Markdown editing/rendering scope.
+- [x] Timer and sessions (`02-timer-and-sessions.md`): define task switching during a session, cancel/discard behavior, Pomodoro defaults and long-break cycle, recorded-time precision/rounding, and sessions that end while the app is closed.
+- [x] Notifications and breaks (`03-notifications-and-breaks.md`): define permission behavior, notification text/sound/privacy/actions, behavior while minimized/closed or suspended, and record a provisional integration candidate for Phase 1 validation.
+- [x] Mini player (`04-mini-player.md`): define movement/resizing/docking/persistence, controls, transparency/theme behavior, and platform-specific fallback behavior.
+- [x] System tray (`05-system-tray.md`): define displayed status, menu actions, main-window close behavior, and required support/extension limitations.
+- [x] Global shortcuts (`06-global-shortcuts.md`): choose the default and customizability, quick-capture fields, conflict handling, and platform-specific availability/fallbacks.
+- [x] Interface and navigation (`07-interface-and-navigation.md`): define small-window/scaling/accessibility behavior, Statistics-filter MVP visibility, Inbox/empty-state behavior, and theme preference behavior.
+- [x] Persistence (`08-persistence-and-local-data.md`): define schema/migration policy, backup and export/import, corruption detection/recovery, and whether external synchronization is out of MVP scope.
+- [x] Statistics (`09-productivity-statistics.md`): define time-zone/day/week boundaries, overnight sessions, estimate meaning, chart/export scope, and treatment of deleted-task, untagged, and break sessions.
+- [x] Extreme Focus (`10-extreme-focus-mode.md`): define entry/exit, visible controls, and behavior if the active task changes or is deleted.
+- [x] Packaging (`11-packaging-and-publishing.md`): choose supported platform versions and Linux matrix, Windows/Linux distribution formats, signing/certificate handling, release channel/versioning, and whether in-app updates are out of scope.
+- [x] Create or update a concise decision record in the relevant specs so implementation and testing can refer to approved choices.
+
+## Phase 1 — Create the app and validate the foundation
+
+- [ ] Generate the Flutter desktop app in this repository and confirm the project structure is non-empty and runnable.
+- [ ] Set up the agreed Flutter/Dart SDK constraints, dependencies, formatting, static analysis, and test commands; document how to run them.
+- [ ] Build and launch the initial app on Windows and Linux; record toolchain versions and any platform-specific setup.
+- [ ] Define feature boundaries and contracts for tasks/notes, timer/sessions, persistence, interface/navigation, and OS integrations; keep product rules independent of database, UI, and OS adapters.
+- [ ] Add the minimal application shell and navigation structure needed to develop and exercise features.
+- [ ] Prototype and verify feasibility of notifications (starting with the provisional `flutter_local_notifications` candidate), global shortcuts, tray, and always-on-top mini-player behavior on the chosen Windows/Linux matrix before depending on those integrations.
+- [ ] Record unavailable or inconsistent platform capabilities and agree on graceful fallbacks; verify core tasks, notes, and timer operation do not depend on optional integrations.
+
+## Phase 2 — Local data and task/notes foundations
+
+Specification: [Local Persistence and Data](docs/features/08-persistence-and-local-data.md) and [Task and Notes Management](docs/features/01-tasks-and-notes.md).
+
+- [ ] Implement SQLite storage under each operating system's appropriate application-data directory, never beside the executable and without requiring administrator permissions.
+- [ ] Define and implement the task, note, metadata, and session schema using the approved product decisions.
+- [ ] Implement schema versioning and migrations; test that upgrades preserve existing data or clearly report recoverable failures.
+- [ ] Implement safe read/write error handling that informs the user and does not silently overwrite recoverable data.
+- [ ] Implement and test the approved backup, export/import, and corruption-recovery behavior.
+- [ ] Implement task creation, selection, editing, and deletion/archive behavior according to the approved lifecycle rules.
+- [ ] Associate one note with the correct task and support the approved Markdown editing/rendering scope, including checklists, bold text, and code blocks.
+- [ ] Implement approved priority, due-date, reminder, tag/project, and Today/Upcoming behaviors and sorting/filtering.
+- [ ] Verify task and note changes survive closing and reopening the app and remain associated with the correct task.
+- [ ] Add tests for task/note rules, persistence, migrations, data failures, and the agreed deletion/session behavior.
+
+## Phase 3 — Timer and focus sessions
+
+Specification: [Timer and Focus Sessions](docs/features/02-timer-and-sessions.md).
+
+- [ ] Implement configurable Pomodoro work, short-break, and long-break cycles using the approved rules.
+- [ ] Implement a free stopwatch and a custom-duration countdown.
+- [ ] Link each session to its active task and expose clear start, pause, resume, completion, and approved cancel/discard transitions.
+- [ ] Persist session start/end timestamps and state; restore an active session after application restart using persisted time, not UI refresh ticks.
+- [ ] Record completed session time exactly once in the task's history, including pause/resume and application restart cases.
+- [ ] Implement approved active-task-switching and “session ends while app is closed” behavior.
+- [ ] Test time boundaries, mode transitions, persistence/recovery, precision/rounding, and prevention of duplicated elapsed time.
+
+## Phase 4 — Main interface and navigation
+
+Specification: [Interface and Navigation](docs/features/07-interface-and-navigation.md).
+
+- [ ] Build the three-area workspace: sidebar/filters, task list, and timer plus selected task notes/metadata.
+- [ ] Implement the agreed Today, Inbox, High Priority, Projects, and Statistics navigation, respecting the MVP/version 2.0 decision for Statistics.
+- [ ] Implement priority/date sorting and a quick-play action that starts or activates the selected task's timer.
+- [ ] Provide the agreed narrow-window layout, scaling, empty states, and accessibility behavior.
+- [ ] Implement keyboard as well as mouse navigation for essential actions.
+- [ ] Implement light/dark theme behavior and the approved system-theme preference.
+- [ ] Verify navigation preserves task/note association and timer state while changing filters and selected tasks.
+
+## Phase 5 — Desktop integrations
+
+Implement each as an adapter around app behavior. Failure or unavailability must not prevent use of core task, note, or timer functionality.
+
+### Notifications and breaks
+
+Specification: [Notifications and Breaks](docs/features/03-notifications-and-breaks.md).
+
+- [ ] Notify the user when a work interval ends, using approved content, privacy, and permission behavior.
+- [ ] Implement the 2-minute snooze and skip-break actions and continue the timer flow according to the approved rules.
+- [ ] Handle denied permissions, missing notification services, and integration failures without blocking the session; communicate the fallback clearly.
+- [ ] Verify behavior on Windows and the supported Linux environments, including relevant minimized/closed/suspend cases.
+
+### Floating mini player
+
+Specification: [Floating Mini Player](docs/features/04-mini-player.md).
+
+- [ ] Implement opening and closing the compact floating window from the main app.
+- [ ] Show the active task and remaining time and reflect task/timer state changes.
+- [ ] Apply approved always-on-top, transparency, controls, sizing, and persistence behavior where supported.
+- [ ] Provide an understandable fallback when the OS/window manager cannot provide a requested property.
+- [ ] Verify on Windows and each supported Linux session, explicitly recording Wayland limitations.
+
+### System tray
+
+Specification: [System Tray](docs/features/05-system-tray.md).
+
+- [ ] Implement the tray/indicator icon and approved timer status/menu actions, including pause/resume and reopening the main window.
+- [ ] Keep tray and main-window actions synchronized with the same timer state.
+- [ ] Provide equivalent in-window controls and a clear fallback when the tray is unavailable.
+- [ ] Verify on Windows and supported Linux environments (including GNOME/KDE requirements) and document limitations.
+
+### Global shortcuts
+
+Specification: [Global Keyboard Shortcuts](docs/features/06-global-shortcuts.md).
+
+- [ ] Register the approved global shortcut and open the approved quick-task capture flow from another application.
+- [ ] Save captured tasks and make them discoverable in the app.
+- [ ] Communicate registration conflicts/failures and retain an in-app capture alternative.
+- [ ] Verify on Windows and the supported X11/Wayland sessions; document security and platform limits.
+
+## Phase 6 — MVP integration and acceptance
+
+- [ ] Integrate task/notes, persistence, timer, interface, and desktop adapters without circular dependencies or direct access to other features' internals.
+- [ ] Walk through every acceptance criterion in specifications 01–08 and mark this phase complete only when each has evidence.
+- [ ] Test fresh install, normal use, application close/restart, data recovery/error paths, and optional-integration failure/fallback paths.
+- [ ] Run formatting, static analysis, and the relevant automated test suites; fix failures rather than suppressing them.
+- [ ] Verify Windows and Linux builds, including the chosen Linux desktop/session matrix; record versions and known limitations.
+- [ ] Update affected specifications and this checklist with verified behavior and any remaining limitations.
+
+## Phase 7 — Version 2.0 features
+
+### Productivity statistics
+
+Specification: [Productivity Statistics](docs/features/09-productivity-statistics.md).
+
+- [ ] Calculate local focus totals by day and week using approved time-zone and period-boundary rules.
+- [ ] Show time distribution by tag and estimated-versus-actual duration using the approved definitions.
+- [ ] Represent empty periods and untagged/deleted-task/break cases without errors or misleading results.
+- [ ] Ensure statistics do not modify tasks or sessions; test calculations and boundaries.
+- [ ] Verify all acceptance criteria in specification 09 and update the Statistics navigation/view.
+
+### Extreme Focus Mode
+
+Specification: [Extreme Focus Mode](docs/features/10-extreme-focus-mode.md).
+
+- [ ] Enter/exit the mode using the approved controls and show only the approved note editor and discreet time indicator.
+- [ ] Preserve the current task, note association, and timer state; keep edits synchronized and persisted.
+- [ ] Handle active-task change/deletion according to the approved decision without interrupting or restarting a session.
+- [ ] Verify all acceptance criteria in specification 10, including return to the previous app state.
+
+## Phase 8 — Packaging, publishing, and release
+
+Specification: [Packaging and Publishing](docs/features/11-packaging-and-publishing.md) and [Product Vision](PRODUCT_VISION_AND_WINDOWS_LINUX_PUBLISHING.md).
+
+- [ ] Configure the approved Windows installer/package and Linux package format(s), dependencies, permissions, and signing approach.
+- [ ] Build release artifacts on their corresponding target platforms and test installation and launch on clean supported machines.
+- [ ] Verify user data is outside the installation directory and survives a normal upgrade; verify uninstall behavior matches the documented policy.
+- [ ] Document supported OS versions, Linux distributions/desktops/sessions, dependencies, installation, upgrade, and uninstall steps.
+- [ ] Define and apply the approved versioning policy, release notes, and separate platform downloads.
+- [ ] State clearly that updates are manual unless in-app updates are separately decided, implemented, and verified.
+- [ ] Complete the final release checklist for every supported platform and record artifact names, versions, and verification evidence.
+
+## Definition of done
+
+- [ ] All approved MVP acceptance criteria pass on the supported platforms, including documented fallbacks for unavailable OS integrations.
+- [ ] All planned Version 2.0 acceptance criteria pass if Version 2.0 is included in the release scope.
+- [ ] Packaging, installation, upgrade/data-preservation, documentation, and release checks pass for every published target.
+- [ ] No unresolved product decision is silently assumed by shipped behavior; deferred decisions and limitations are documented.
+- [ ] This plan and the feature specifications reflect the final verified state.
+
+## Progress Log
+
+| Date | Phase/task | Verification evidence or decision recorded |
+| --- | --- | --- |
+| 2026-12-03 | Initial documentation review and plan creation | Read the product vision, feature index, and feature specifications 01–11. App scaffold is still empty (`flutter.create`). |
+| 2026-12-03 | Phase 0 product and platform decisions | User-confirmed decisions recorded in feature specifications 01–11. Windows 11 and latest stable Fedora KDE are the beta targets; X11 and Wayland are targeted, but Linux-session verification remains pending because the user cannot test them at present. `flutter_local_notifications` is a provisional candidate only; platform validation remains in Phase 1. |
