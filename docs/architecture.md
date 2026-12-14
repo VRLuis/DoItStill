@@ -50,8 +50,10 @@ unused infrastructure.
 `lib/app/` contains the application root and responsive navigation shell.
 `lib/main.dart` only starts the app. The shell currently provides Today, Inbox,
 High Priority, and Projects placeholders; Statistics stays hidden from MVP
-navigation as decided. No database or desktop-integration package is wired in
-until its feature adapter is implemented and validated.
+navigation as decided. `lib/features/persistence/local_database.dart` opens a
+SQLite database in the application-support directory through the desktop FFI
+adapter. Schema, migrations, and task/session repositories remain to be
+implemented; no desktop-integration package is wired in yet.
 
 The Linux application identifier `com.dorightnow.desktop` is a provisional
 development identifier and must be confirmed before release packaging.
