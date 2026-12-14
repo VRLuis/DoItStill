@@ -51,9 +51,14 @@ unused infrastructure.
 `lib/main.dart` only starts the app. The shell currently provides Today, Inbox,
 High Priority, and Projects placeholders; Statistics stays hidden from MVP
 navigation as decided. `lib/features/persistence/local_database.dart` opens a
-SQLite database in the application-support directory through the desktop FFI
-adapter. Schema, migrations, and task/session repositories remain to be
-implemented; no desktop-integration package is wired in yet.
+versioned SQLite database in the application-support directory through the
+desktop FFI adapter. Its schema includes tasks, editable task states, one-to-one
+Markdown notes, projects, tags, and timer sessions. Session task identifiers
+and title snapshots intentionally have no task foreign key so permanent task
+deletion can retain focus history. Existing databases migrate sequentially in
+transactions, with a SQLite online backup created before each migration. The
+current schema is version 1; task/session repositories remain to be implemented,
+and no desktop-integration package is wired in yet.
 
 The Linux application identifier `com.dorightnow.desktop` is a provisional
 development identifier and must be confirmed before release packaging.
