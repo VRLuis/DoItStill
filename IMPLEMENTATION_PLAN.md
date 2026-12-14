@@ -12,7 +12,7 @@ This is the progress checklist for developing the app in this repository. Work t
 
 ## Project context and starting point
 
-- Target project directory: this repository (currently contains `flutter.create`, an empty app-template marker).
+- Target project directory: this repository. It contains a generated Flutter desktop starter scaffold with Windows and Linux runners; its first app screen was still a template placeholder when Phase 1 began.
 - Confirmed technology decisions: Flutter/Dart and SQLite, as recorded in `docs/features/08-persistence-and-local-data.md`.
 - The other technology and product alternatives in the vision/specifications remain open until explicitly decided.
 - The following documentation review was completed while creating this plan:
@@ -41,13 +41,27 @@ Record decisions in the relevant specification before implementing behavior that
 
 ## Phase 1 — Create the app and validate the foundation
 
-- [ ] Generate the Flutter desktop app in this repository and confirm the project structure is non-empty and runnable.
-- [ ] Set up the agreed Flutter/Dart SDK constraints, dependencies, formatting, static analysis, and test commands; document how to run them.
-- [ ] Build and launch the initial app on Windows and Linux; record toolchain versions and any platform-specific setup.
-- [ ] Define feature boundaries and contracts for tasks/notes, timer/sessions, persistence, interface/navigation, and OS integrations; keep product rules independent of database, UI, and OS adapters.
-- [ ] Add the minimal application shell and navigation structure needed to develop and exercise features.
-- [ ] Prototype and verify feasibility of notifications (starting with the provisional `flutter_local_notifications` candidate), global shortcuts, tray, and always-on-top mini-player behavior on the chosen Windows/Linux matrix before depending on those integrations.
-- [ ] Record unavailable or inconsistent platform capabilities and agree on graceful fallbacks; verify core tasks, notes, and timer operation do not depend on optional integrations.
+- [x] Generate the Flutter desktop app in this repository and confirm the project structure is non-empty and runnable.
+- [x] Set up the agreed Flutter/Dart SDK constraints, dependencies, formatting, static analysis, and test commands; document how to run them. See [`README.md`](README.md) and `analysis_options.yaml`.
+- [x] Build and launch the initial app on Fedora KDE Wayland; record toolchain versions and platform setup. See the Progress Log.
+- [ ] Build and launch the initial app on Windows 11; record toolchain versions and platform setup.
+- [x] Define feature boundaries and contracts for tasks/notes, timer/sessions, persistence, interface/navigation, and OS integrations; keep product rules independent of database, UI, and OS adapters. See [`docs/architecture.md`](docs/architecture.md).
+- [x] Add the minimal application shell and navigation structure needed to develop and exercise features; verify wide and compact navigation in widget tests.
+- [ ] Prototype and verify notifications using the provisional `flutter_local_notifications` candidate on Windows 11.
+- [ ] Prototype and verify notifications using the provisional `flutter_local_notifications` candidate on Fedora KDE X11.
+- [ ] Prototype and verify notifications using the provisional `flutter_local_notifications` candidate on Fedora KDE Wayland.
+- [ ] Prototype and verify global shortcuts on Windows 11.
+- [ ] Prototype and verify global shortcuts on Fedora KDE X11.
+- [ ] Prototype and verify global shortcuts on Fedora KDE Wayland.
+- [ ] Prototype and verify the system tray on Windows 11.
+- [ ] Prototype and verify the system tray on Fedora KDE X11.
+- [ ] Prototype and verify the system tray on Fedora KDE Wayland.
+- [ ] Prototype and verify always-on-top mini-player behavior on Windows 11.
+- [ ] Prototype and verify always-on-top mini-player behavior on Fedora KDE X11.
+- [ ] Prototype and verify always-on-top mini-player behavior on Fedora KDE Wayland.
+- [x] Record graceful-fallback requirements for unavailable integrations in the feature specifications; see specifications 03–06.
+- [ ] Record platform capabilities and limitations found by the integration prototypes, and agree on any additional fallbacks.
+- [ ] Verify core task, note, and timer workflows remain usable without optional integrations after those workflows are implemented.
 
 ## Phase 2 — Local data and task/notes foundations
 
@@ -185,3 +199,8 @@ Specification: [Packaging and Publishing](docs/features/11-packaging-and-publish
 | --- | --- | --- |
 | 2026-12-03 | Initial documentation review and plan creation | Read the product vision, feature index, and feature specifications 01–11. App scaffold is still empty (`flutter.create`). |
 | 2026-12-03 | Phase 0 product and platform decisions | User-confirmed decisions recorded in feature specifications 01–11. Windows 11 and latest stable Fedora KDE are the beta targets; X11 and Wayland are targeted, but Linux-session verification remains pending because the user cannot test them at present. `flutter_local_notifications` is a provisional candidate only; platform validation remains in Phase 1. |
+| 2026-12-03 | Phase 1 foundation started | Corrected the earlier stale scaffold note: generated Windows/Linux desktop runners are present. Replaced the starter screen with a responsive navigation shell and documented feature boundaries in `docs/architecture.md`. The environment has no `flutter` or `dart` executable, so dependency resolution (including refreshing `pubspec.lock`), formatting, analysis, widget tests, desktop launches/builds, and OS-integration prototypes remain unverified. |
+| 2026-12-14 | Phase 1 app runnability verification | Flutter 3.50.3 / Dart 3.14.3 was downloaded to temporary session storage and checksum-verified; `flutter pub get` succeeded and `flutter test` passed both widget tests. `flutter run -d linux --no-pub` reached CMake but failed because `gtk+-3.0` development files (`gtk3-devel`) are missing; administrator access is unavailable. The scaffold/runnability item remains unchecked until a native desktop launch succeeds. |
+| 2026-12-14 | Phase 1 Linux app launch verified | After GTK 3.24.52 development files became available, Flutter 3.50.3 / Dart 3.14.3 built `build/linux/x64/debug/bundle/do_right_now` and launched it with `flutter run -d linux --no-pub --no-resident`. The generated CMake cache had a stale `/usr/local` install prefix, so it was reconfigured to use the local bundle directory. GTK theme/cursor warnings did not prevent startup. The app structure/runnability item is complete; Windows verification and the separate Phase 1 build/launch checklist item remain open. |
+| 2026-12-14 | Phase 1 toolchain setup | Confirmed the SDK constraints, Flutter/test dependencies, `flutter_lints` analysis configuration, and documented `dart format`, `flutter analyze`, and `flutter test` commands. Earlier SDK verification recorded successful dependency resolution and widget tests; formatter and analyzer commands could not be rerun in the current environment because Flutter and Dart are not on `PATH`. |
+| 2026-12-14 | Phase 1 shell and integration feasibility status | The existing widget tests cover wide and compact navigation and previously passed with Flutter 3.50.3 / Dart 3.14.3. This Fedora Linux 44 KDE Wayland host (GTK 3.24.52) exposes D-Bus notification, StatusNotifier, and KGlobalAccel services, but no app-level prototypes or plugin behavior have been verified; Flutter/Dart are currently unavailable on `PATH`. Windows 11 and Fedora KDE X11 are unavailable here, and task/note/timer workflows are not implemented yet, so their integration-independent fallback behavior remains unverified. |
