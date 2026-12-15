@@ -35,72 +35,42 @@ void main() {
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
     expect(find.text('Prepare release'), findsWidgets);
 
+    const noteMarkdown =
+        '- [ ] Review **release**\n- [x] Ship\n\n```dart\nprint(\'done\');\n```';
     await tester.enterText(
       find.byKey(const Key('task-note-field')),
-      '- [ ] Review **release**\n- [x] Ship\n\n```dart\nprint(\'done\');\n```',
+      noteMarkdown,
     );
     await tester.pump();
-    expect(find.text('Preview'), findsOneWidget);
-    final checklistRow = find.byKey(
-      const ValueKey('markdown-checklist-item-0'),
-    );
-    expect(checklistRow, findsOneWidget);
-    final checklistText = tester.widget<Text>(
-      find.descendant(of: checklistRow, matching: find.byType(Text)),
-    );
-    expect(checklistText.textSpan!.toPlainText(), 'Review release');
-    expect(
-      tester.widget<SelectableText>(find.byType(SelectableText)).data,
-      "print('done');",
-    );
-    await tester.scrollUntilVisible(
-      find.text('Save note'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
-    await tester.tap(find.text('Save note'));
-    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Preview'), findsNothing);
+    expect(find.text('Save note'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pump();
+    expect(find.text('Saved automatically'), findsOneWidget);
     final task = taskRepository.tasks.single;
-    expect(
-      task.note,
-      '- [ ] Review **release**\n- [x] Ship\n\n```dart\nprint(\'done\');\n```',
-    );
+    expect(task.note, noteMarkdown);
 
-    await tester.scrollUntilVisible(
-      find.text('Start session'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
+    await tester.ensureVisible(find.text('Start session'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Start session'));
-    await tester.scrollUntilVisible(
-      find.text('Pause'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
     await _pumpUntil(tester, find.text('Pause'));
+    await tester.ensureVisible(find.text('Pause'));
+    await tester.pumpAndSettle();
     expect(find.text('Pause'), findsOneWidget);
     expect(sessionRepository.activeSession?.taskId, task.id);
 
     await tester.tap(find.text('Pause'));
-    await tester.scrollUntilVisible(
-      find.text('Resume'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
     await _pumpUntil(tester, find.text('Resume'));
+    await tester.ensureVisible(find.text('Resume'));
+    await tester.pumpAndSettle();
     expect(find.text('Resume'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Finish and record'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
+    await _pumpUntil(tester, find.text('Finish and record'));
+    await tester.ensureVisible(find.text('Finish and record'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Finish and record'));
-    await tester.scrollUntilVisible(
-      find.text('stopwatch · completed'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
     await _pumpUntil(tester, find.text('stopwatch · completed'));
+    await tester.ensureVisible(find.text('stopwatch · completed'));
+    await tester.pumpAndSettle();
     expect(find.text('Session history'), findsOneWidget);
     expect(
       sessionRepository.getSessions(task.id).single.status,
@@ -146,6 +116,78 @@ void main() {
     await tester.tap(find.text('Details'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const Key('task-note-field')),
+      'Saved when leaving the note board',
+    );
+    await tester.tap(find.text('Tasks').last);
+    await tester.pumpAndSettle();
+    expect(
+      taskRepository.tasks.single.note,
+      'Saved when leaving the note board',
+    );
+  });
+
+  testWidgets('task editor groups its key controls in the details header', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Review launch plan',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: _MemorySessionStore(),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Review launch plan'));
+    await tester.tap(find.text('Review launch plan'));
+    await _pumpUntil(tester, find.byKey(const Key('task-editor-header')));
+
+    final editorHeader = find.byKey(const Key('task-editor-header'));
+    expect(
+      find.descendant(
+        of: editorHeader,
+        matching: find.byKey(const Key('task-title-field')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: editorHeader,
+        matching: find.byKey(const Key('task-status-dropdown')),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: editorHeader,
+        matching: find.byKey(const Key('task-priority-dropdown')),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('task-actions-menu')));
+    await tester.pumpAndSettle();
+    expect(find.text('Archive task'), findsOneWidget);
+    expect(find.text('Delete permanently'), findsOneWidget);
   });
 
   testWidgets('shows a safe banner when a task read fails', (tester) async {
@@ -210,12 +252,6 @@ void main() {
       find.byKey(const Key('task-note-field')),
       'Unsaved note',
     );
-    await tester.scrollUntilVisible(
-      find.text('Save note'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
-    await tester.tap(find.text('Save note'));
     await _pumpUntil(
       tester,
       find.textContaining('Your changes could not be saved'),
@@ -398,7 +434,12 @@ Future<void> _pumpUntil(WidgetTester tester, Finder target) async {
   expect(target, findsWidgets);
 }
 
-Finder _taskDetailsScrollable() => find.byType(Scrollable).last;
+Finder _taskDetailsScrollable() => find
+    .descendant(
+      of: find.byKey(const Key('task-details-scroll')),
+      matching: find.byType(Scrollable),
+    )
+    .first;
 
 class _MemoryTaskStore implements TaskStore {
   _MemoryTaskStore({this.failReads = false, this.failWrites = false});

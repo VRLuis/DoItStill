@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import '../../app/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
 import '../sessions/session_repository.dart';
-import 'markdown_note_preview.dart';
+import 'markdown_note_editor.dart';
 import 'task_repository.dart';
 
 enum _TaskListFilter { all, today, upcoming, highPriority }
 
 enum _CompactWorkspacePane { tasks, details }
+
+enum _TaskEditorAction { archive, delete }
 
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
@@ -28,7 +30,8 @@ class TaskWorkspace extends StatefulWidget {
 
 class _TaskWorkspaceState extends State<TaskWorkspace> {
   final _titleController = TextEditingController();
-  final _noteController = TextEditingController();
+  final _noteController = MarkdownNoteEditingController();
+  final _noteFocusNode = FocusNode();
   final _projectController = TextEditingController();
   final _tagsController = TextEditingController();
   final _countdownSecondsController = TextEditingController(text: '1500');
@@ -47,6 +50,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   bool _isLoading = true;
   String? _loadError;
   Timer? _displayTicker;
+  Timer? _noteSaveTimer;
+  Future<bool>? _noteSaveInFlight;
+  bool _isNoteDirty = false;
+  bool _isSavingNote = false;
+  String? _noteSaveError;
 
   TaskRecord? get _selectedTask {
     for (final task in _tasks) {
@@ -100,10 +108,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   void _clearSelectionIfFilteredOut() {
     final selectedTask = _selectedTask;
     if (selectedTask != null && !_matchesTaskFilters(selectedTask)) {
+      _noteSaveTimer?.cancel();
       _selectedTaskId = null;
       _sessionHistory = const [];
       _titleController.clear();
       _noteController.clear();
+      _isNoteDirty = false;
+      _noteSaveError = null;
       _projectController.clear();
       _tagsController.clear();
     }
@@ -112,6 +123,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   @override
   void initState() {
     super.initState();
+    _noteFocusNode.addListener(_handleNoteFocusChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_load());
@@ -122,6 +134,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   @override
   void dispose() {
     _displayTicker?.cancel();
+    _noteSaveTimer?.cancel();
+    _noteFocusNode
+      ..removeListener(_handleNoteFocusChanged)
+      ..dispose();
     _titleController.dispose();
     _noteController.dispose();
     _projectController.dispose();
@@ -132,6 +148,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _load({bool syncEditor = true}) async {
+    final previousSelectedTaskId = _selectedTaskId;
     setState(() {
       _isLoading = true;
       _loadError = null;
@@ -167,7 +184,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _loadError = null;
         if (syncEditor) {
           _titleController.text = selectedTask?.title ?? '';
-          _noteController.text = selectedTask?.note ?? '';
+          if (!_isNoteDirty || selectedTask?.id != previousSelectedTaskId) {
+            _noteController.text = selectedTask?.note ?? '';
+            _isNoteDirty = false;
+            _noteSaveError = null;
+          }
           _projectController.text = selectedTask?.projectName ?? '';
           _tagsController.text = selectedTask?.tags.join(', ') ?? '';
         }
@@ -197,6 +218,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     Future<void> Function() write, {
     bool syncEditor = true,
   }) async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
     try {
       await write();
       await _load(syncEditor: syncEditor);
@@ -212,6 +236,129 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       await _load();
     } on ArgumentError catch (error) {
       _showMessage(error.message?.toString() ?? 'The value is not valid.');
+    }
+  }
+
+  void _handleNoteChanged(int taskId) {
+    setState(() {
+      _isNoteDirty = true;
+      _noteSaveError = null;
+    });
+    _noteSaveTimer?.cancel();
+    _noteSaveTimer = Timer(
+      const Duration(milliseconds: 500),
+      () => unawaited(_saveNote(taskId)),
+    );
+  }
+
+  void _handleNoteFocusChanged() {
+    final taskId = _selectedTaskId;
+    if (!_noteFocusNode.hasFocus && _isNoteDirty && taskId != null) {
+      unawaited(_saveNote(taskId));
+    }
+  }
+
+  Future<bool> _flushNoteBeforeLeaving() async {
+    _noteSaveTimer?.cancel();
+    final taskId = _selectedTaskId;
+    if (taskId == null || !_isNoteDirty) {
+      return true;
+    }
+    return _saveNote(taskId);
+  }
+
+  Future<bool> _saveNote(int taskId) async {
+    _noteSaveTimer?.cancel();
+    if (taskId != _selectedTaskId || !_isNoteDirty) {
+      return true;
+    }
+
+    final currentSave = _noteSaveInFlight;
+    if (currentSave != null) {
+      final saved = await currentSave;
+      if (!mounted) {
+        return saved;
+      }
+      if (!saved) {
+        return false;
+      }
+      if (taskId != _selectedTaskId || !_isNoteDirty) {
+        return true;
+      }
+      return _saveNote(taskId);
+    }
+
+    final markdown = _noteController.text;
+    setState(() {
+      _isSavingNote = true;
+      _noteSaveError = null;
+    });
+    final saveOperation = _persistNoteSnapshot(taskId, markdown);
+    _noteSaveInFlight = saveOperation;
+    final saved = await saveOperation;
+    if (identical(_noteSaveInFlight, saveOperation)) {
+      _noteSaveInFlight = null;
+    }
+    if (!mounted) {
+      return saved;
+    }
+    if (saved && taskId == _selectedTaskId && _isNoteDirty) {
+      return _saveNote(taskId);
+    }
+    return saved;
+  }
+
+  Future<bool> _persistNoteSnapshot(int taskId, String markdown) async {
+    try {
+      await widget.taskRepository.saveNote(taskId, markdown);
+      if (!mounted) {
+        return true;
+      }
+      setState(() {
+        _isSavingNote = false;
+        _noteSaveError = null;
+        if (_noteController.text == markdown) {
+          _isNoteDirty = false;
+        }
+        final taskIndex = _tasks.indexWhere((task) => task.id == taskId);
+        if (taskIndex >= 0) {
+          final task = _tasks[taskIndex];
+          _tasks[taskIndex] = TaskRecord(
+            id: task.id,
+            title: task.title,
+            statusId: task.statusId,
+            statusName: task.statusName,
+            priority: task.priority,
+            note: markdown,
+            isArchived: task.isArchived,
+            dueDate: task.dueDate,
+            reminderAt: task.reminderAt,
+            projectName: task.projectName,
+            tags: task.tags,
+          );
+        }
+      });
+      return true;
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSavingNote = false;
+          _noteSaveError = 'Could not save. Your note is still here.';
+        });
+        showPersistenceError(context, error.userMessage);
+      }
+      return false;
+    } on TaskNotFoundException {
+      if (mounted) {
+        setState(() {
+          _isSavingNote = false;
+          _noteSaveError = 'Could not save. Your note is still here.';
+        });
+        _showMessage(
+          'That task is no longer available. Refresh and try again.',
+        );
+      }
+      return false;
     }
   }
 
@@ -245,6 +392,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (title == null || !mounted) {
       return;
     }
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
     try {
       final task = await widget.taskRepository.createTask(title: title);
       _selectedTaskId = task.id;
@@ -260,11 +410,22 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _selectTask(TaskRecord task) async {
+    if (task.id == _selectedTaskId) {
+      return;
+    }
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
+    if (!mounted) {
+      return;
+    }
     setState(() {
       _selectedTaskId = task.id;
       _compactWorkspacePane = _CompactWorkspacePane.details;
       _titleController.text = task.title;
       _noteController.text = task.note;
+      _isNoteDirty = false;
+      _noteSaveError = null;
       _projectController.text = task.projectName ?? '';
       _tagsController.text = task.tags.join(', ');
     });
@@ -308,6 +469,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       ),
     );
     if (confirmed == true) {
+      if (!await _flushNoteBeforeLeaving()) {
+        return;
+      }
       await _runWrite(() => widget.taskRepository.deleteTask(task.id));
     }
   }
@@ -392,6 +556,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _switchArchivedVisibility(bool includeArchived) async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
     setState(() {
       _includeArchived = includeArchived;
       _selectedTaskId = null;
@@ -458,8 +625,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     ),
   );
 
-  void _setDateFilter(_TaskListFilter? filter) {
+  Future<void> _setDateFilter(_TaskListFilter? filter) async {
     if (filter == null) {
+      return;
+    }
+    if (!await _flushNoteBeforeLeaving()) {
       return;
     }
     setState(() {
@@ -468,14 +638,20 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     });
   }
 
-  void _setProjectFilter(String? projectName) {
+  Future<void> _setProjectFilter(String? projectName) async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
     setState(() {
       _projectFilter = projectName;
       _clearSelectionIfFilteredOut();
     });
   }
 
-  void _setTagFilter(String? tagName) {
+  Future<void> _setTagFilter(String? tagName) async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
     setState(() {
       _tagFilter = tagName;
       _clearSelectionIfFilteredOut();
@@ -513,8 +689,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                     ),
                   ],
                   selected: {_compactWorkspacePane},
-                  onSelectionChanged: (selection) {
-                    setState(() => _compactWorkspacePane = selection.first);
+                  onSelectionChanged: (selection) async {
+                    final pane = selection.first;
+                    if (pane == _CompactWorkspacePane.tasks &&
+                        !await _flushNoteBeforeLeaving()) {
+                      return;
+                    }
+                    if (mounted) {
+                      setState(() => _compactWorkspacePane = pane);
+                    }
                   },
                 ),
               ),
@@ -785,6 +968,73 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     );
   }
 
+  Widget _buildNoteBoard(int taskId) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final saveStatus =
+        _noteSaveError ??
+        (_isSavingNote
+            ? 'Saving…'
+            : _isNoteDirty
+            ? 'Unsaved changes'
+            : 'Saved automatically');
+
+    final editor = TextField(
+      key: const Key('task-note-field'),
+      controller: _noteController,
+      focusNode: _noteFocusNode,
+      onChanged: (_) => _handleNoteChanged(taskId),
+      expands: true,
+      minLines: null,
+      maxLines: null,
+      textAlignVertical: TextAlignVertical.top,
+      keyboardType: TextInputType.multiline,
+      decoration: const InputDecoration(
+        border: InputBorder.none,
+        hintText: 'Write Markdown notes for this task…',
+        contentPadding: EdgeInsets.zero,
+      ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: _buildSectionHeading(
+                'Notes',
+                Icons.sticky_note_2_outlined,
+              ),
+            ),
+            Text(
+              saveStatus,
+              key: const Key('note-save-status'),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: _noteSaveError == null
+                    ? colorScheme.onSurfaceVariant
+                    : colorScheme.error,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            return Container(
+              height: constraints.maxWidth >= 760 ? 320 : 240,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: colorScheme.outlineVariant),
+              ),
+              child: editor,
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Widget _buildTaskDetails() {
     final task = _selectedTask;
     if (task == null) {
@@ -811,91 +1061,184 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       );
     }
 
+    final colorScheme = Theme.of(context).colorScheme;
     return ListView(
       key: const Key('task-details-scroll'),
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
       children: [
-        TextField(
-          key: const Key('task-title-field'),
-          controller: _titleController,
-          style: Theme.of(context).textTheme.headlineSmall
-              ?.copyWith(fontWeight: FontWeight.w700),
-          decoration: const InputDecoration(
-            labelText: 'Task title',
-            floatingLabelBehavior: FloatingLabelBehavior.always,
+        Container(
+          key: const Key('task-editor-header'),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colorScheme.outlineVariant),
           ),
-          textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _saveTaskTitle(task),
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 16,
-          runSpacing: 12,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            DropdownButton<int>(
-              key: const Key('task-status-dropdown'),
-              value: task.statusId,
-              items: [
-                for (final status in _statuses)
-                  DropdownMenuItem(value: status.id, child: Text(status.name)),
-              ],
-              onChanged: (statusId) {
-                if (statusId != null) {
-                  _runWrite(
-                    () => widget.taskRepository.updateTask(
-                      task.id,
-                      statusId: statusId,
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'TASK DETAILS',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.1,
+                      ),
                     ),
-                  );
-                }
-              },
-            ),
-            DropdownButton<TaskPriority>(
-              key: const Key('task-priority-dropdown'),
-              value: task.priority,
-              items: [
-                for (final priority in TaskPriority.values)
-                  DropdownMenuItem(
-                    value: priority,
-                    child: Text(priority.label),
                   ),
-              ],
-              onChanged: (priority) {
-                if (priority != null) {
-                  _runWrite(
-                    () => widget.taskRepository.updateTask(
-                      task.id,
-                      priority: priority,
+                  PopupMenuButton<_TaskEditorAction>(
+                    key: const Key('task-actions-menu'),
+                    tooltip: 'Task actions',
+                    onSelected: (action) {
+                      if (action == _TaskEditorAction.archive) {
+                        _runWrite(
+                          () => widget.taskRepository.setArchived(
+                            task.id,
+                            archived: !task.isArchived,
+                          ),
+                        );
+                      } else {
+                        _deleteSelectedTask();
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: _TaskEditorAction.archive,
+                        child: Row(
+                          children: [
+                            Icon(
+                              task.isArchived
+                                  ? Icons.unarchive_outlined
+                                  : Icons.archive_outlined,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                task.isArchived
+                                    ? 'Restore task'
+                                    : 'Archive task',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: _TaskEditorAction.delete,
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Delete permanently',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                key: const Key('task-title-field'),
+                controller: _titleController,
+                style: Theme.of(context).textTheme.headlineSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+                decoration: const InputDecoration(
+                  labelText: 'Task title',
+                  floatingLabelBehavior: FloatingLabelBehavior.always,
+                ),
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _saveTaskTitle(task),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Status'),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<int>(
+                          key: const Key('task-status-dropdown'),
+                          value: task.statusId,
+                          isExpanded: true,
+                          items: [
+                            for (final status in _statuses)
+                              DropdownMenuItem(
+                                value: status.id,
+                                child: Text(status.name),
+                              ),
+                          ],
+                          onChanged: (statusId) {
+                            if (statusId != null) {
+                              _runWrite(
+                                () => widget.taskRepository.updateTask(
+                                  task.id,
+                                  statusId: statusId,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
                     ),
-                  );
-                }
-              },
-            ),
-            FilledButton.tonal(
-              onPressed: () => _saveTaskTitle(task),
-              child: const Text('Save title'),
-            ),
-            TextButton.icon(
-              onPressed: () => _runWrite(
-                () => widget.taskRepository.setArchived(
-                  task.id,
-                  archived: !task.isArchived,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Priority'),
+                      child: DropdownButtonHideUnderline(
+                        child: DropdownButton<TaskPriority>(
+                          key: const Key('task-priority-dropdown'),
+                          value: task.priority,
+                          isExpanded: true,
+                          items: [
+                            for (final priority in TaskPriority.values)
+                              DropdownMenuItem(
+                                value: priority,
+                                child: Text(priority.label),
+                              ),
+                          ],
+                          onChanged: (priority) {
+                            if (priority != null) {
+                              _runWrite(
+                                () => widget.taskRepository.updateTask(
+                                  task.id,
+                                  priority: priority,
+                                ),
+                              );
+                            }
+                          },
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.tonalIcon(
+                  key: const Key('save-task-title-button'),
+                  onPressed: () => _saveTaskTitle(task),
+                  icon: const Icon(Icons.save_outlined),
+                  label: const Text('Save title'),
                 ),
               ),
-              icon: Icon(
-                task.isArchived ? Icons.unarchive : Icons.archive_outlined,
-              ),
-              label: Text(task.isArchived ? 'Restore' : 'Archive'),
-            ),
-            IconButton(
-              tooltip: 'Delete task permanently',
-              onPressed: _deleteSelectedTask,
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
+            ],
+          ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 20),
+        _buildNoteBoard(task.id),
+        const SizedBox(height: 24),
         _buildSectionHeading(
           'Schedule and organization',
           Icons.event_note_outlined,
@@ -951,18 +1294,33 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ],
         ),
         const SizedBox(height: 8),
-        TextField(
-          key: const Key('task-project-field'),
-          controller: _projectController,
-          decoration: const InputDecoration(labelText: 'Project'),
-        ),
-        TextField(
-          key: const Key('task-tags-field'),
-          controller: _tagsController,
-          decoration: const InputDecoration(
-            labelText: 'Tags',
-            hintText: 'Separate tags with commas',
-          ),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final projectField = TextField(
+              key: const Key('task-project-field'),
+              controller: _projectController,
+              decoration: const InputDecoration(labelText: 'Project'),
+            );
+            final tagsField = TextField(
+              key: const Key('task-tags-field'),
+              controller: _tagsController,
+              decoration: const InputDecoration(
+                labelText: 'Tags',
+                hintText: 'Separate tags with commas',
+              ),
+            );
+            if (constraints.maxWidth >= 520) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: projectField),
+                  const SizedBox(width: 12),
+                  Expanded(child: tagsField),
+                ],
+              );
+            }
+            return Column(children: [projectField, tagsField]);
+          },
         ),
         Align(
           alignment: Alignment.centerRight,
@@ -972,35 +1330,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             child: const Text('Save metadata'),
           ),
         ),
-        const SizedBox(height: 16),
-        _buildSectionHeading('Notes', Icons.sticky_note_2_outlined),
-        const SizedBox(height: 8),
-        TextField(
-          key: const Key('task-note-field'),
-          controller: _noteController,
-          onChanged: (_) => setState(() {}),
-          minLines: 6,
-          maxLines: 12,
-          decoration: const InputDecoration(
-            border: OutlineInputBorder(),
-            hintText: 'Write Markdown notes for this task…',
-          ),
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.tonal(
-            onPressed: () => _runWrite(
-              () =>
-                  widget.taskRepository.saveNote(task.id, _noteController.text),
-              syncEditor: false,
-            ),
-            child: const Text('Save note'),
-          ),
-        ),
-        const SizedBox(height: 12),
-        _buildSectionHeading('Preview', Icons.visibility_outlined),
-        const SizedBox(height: 8),
-        MarkdownNotePreview(markdown: _noteController.text),
         const Divider(height: 32),
         _buildSessionControls(task),
         const SizedBox(height: 16),
