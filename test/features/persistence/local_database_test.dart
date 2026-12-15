@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:do_right_now/features/persistence/local_database.dart';
@@ -40,6 +41,88 @@ void main() {
   });
 
   test(
+    'reports read failures with a safe message and preserves stored data',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_read_failure_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      addTearDown(database.close);
+      await database.execute(
+        'CREATE TABLE recovery_data (value TEXT NOT NULL)',
+      );
+      await database.insert('recovery_data', {'value': 'keep me'});
+
+      await expectLater(
+        localDatabase.read(
+          database,
+          (executor) => executor.query('missing_table'),
+        ),
+        throwsA(
+          isA<PersistenceException>()
+              .having(
+                (error) => error.operation,
+                'operation',
+                PersistenceOperation.reading,
+              )
+              .having(
+                (error) => error.userMessage,
+                'user message',
+                contains('could not be read'),
+              ),
+        ),
+      );
+      expect(await database.query('recovery_data'), [
+        {'value': 'keep me'},
+      ]);
+    },
+  );
+
+  test(
+    'rolls back failed writes and reports that no partial changes were applied',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_write_failure_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      addTearDown(database.close);
+      await database.execute(
+        'CREATE TABLE recovery_data (value TEXT NOT NULL)',
+      );
+      await database.insert('recovery_data', {'value': 'original'});
+
+      await expectLater(
+        localDatabase.write(database, (transaction) async {
+          await transaction.update('recovery_data', {'value': 'partial'});
+          await transaction.execute('INSERT INTO missing_table VALUES (1)');
+        }),
+        throwsA(
+          isA<PersistenceException>()
+              .having(
+                (error) => error.operation,
+                'operation',
+                PersistenceOperation.writing,
+              )
+              .having(
+                (error) => error.userMessage,
+                'user message',
+                contains('No partial changes'),
+              ),
+        ),
+      );
+      expect(await database.query('recovery_data'), [
+        {'value': 'original'},
+      ]);
+    },
+  );
+
+  test(
     'creates task and session schema while preserving deleted-task history',
     () async {
       final temporaryDirectory = await Directory.systemTemp.createTemp(
@@ -47,9 +130,8 @@ void main() {
       );
       addTearDown(() => temporaryDirectory.delete(recursive: true));
 
-      final database = await LocalDatabase(
-        supportDirectory: temporaryDirectory,
-      ).open();
+      final database = await LocalDatabase(supportDirectory: temporaryDirectory)
+          .open();
       addTearDown(database.close);
 
       expect(await database.getVersion(), 1);
@@ -80,12 +162,14 @@ void main() {
         {'name': 'Done'},
       ]);
 
-      final statusId = (await database.query(
-        'task_statuses',
-        columns: ['id'],
-        where: 'name = ?',
-        whereArgs: ['To do'],
-      )).single['id'] as int;
+      final statusId =
+          (await database.query(
+                'task_statuses',
+                columns: ['id'],
+                where: 'name = ?',
+                whereArgs: ['To do'],
+              )).single['id']
+              as int;
       final projectId = await database.insert('projects', {'name': 'Planning'});
       final tagId = await database.insert('tags', {'name': 'Important'});
       final taskId = await database.insert('tasks', {
@@ -99,10 +183,7 @@ void main() {
         'task_id': taskId,
         'markdown': '- [ ] Verify the build\n\n**Ready**',
       });
-      await database.insert('task_tags', {
-        'task_id': taskId,
-        'tag_id': tagId,
-      });
+      await database.insert('task_tags', {'task_id': taskId, 'tag_id': tagId});
       await database.insert('sessions', {
         'task_id': taskId,
         'task_title': 'Prepare release',
@@ -138,60 +219,65 @@ void main() {
     },
   );
 
-  test('upgrades a version-zero database without losing existing rows', () async {
-    sqfliteFfiInit();
-    final temporaryDirectory = await Directory.systemTemp.createTemp(
-      'do_right_now_upgrade_test_',
-    );
-    addTearDown(() => temporaryDirectory.delete(recursive: true));
-
-    final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
-    final databasePath = p.join(
-      temporaryDirectory.path,
-      'do_right_now.sqlite',
-    );
-    final legacyDatabase = await databaseFactoryFfi.openDatabase(databasePath);
-    await legacyDatabase.execute(
-      'CREATE TABLE existing_data (value TEXT NOT NULL)',
-    );
-    await legacyDatabase.insert('existing_data', {'value': 'keep me'});
-    await legacyDatabase.close();
-
-    final upgradedDatabase = await localDatabase.open();
-    try {
-      expect(await upgradedDatabase.getVersion(), 1);
-      expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
-      expect(await upgradedDatabase.query('existing_data'), [
-        {'value': 'keep me'},
-      ]);
-    } finally {
-      await upgradedDatabase.close();
-    }
-
-    final migrationBackups = (await temporaryDirectory.list().toList())
-        .whereType<File>()
-        .where((file) => file.path.contains('backup-v0-to-v1-'))
-        .toList();
-    expect(migrationBackups, hasLength(1));
-
-    final backupDatabase = await databaseFactoryFfi.openDatabase(
-      migrationBackups.single.path,
-    );
-    try {
-      expect(await backupDatabase.getVersion(), 0);
-      expect(await backupDatabase.query('existing_data'), [
-        {'value': 'keep me'},
-      ]);
-      expect(
-        await backupDatabase.rawQuery(
-          "SELECT name FROM sqlite_master WHERE name = 'task_statuses'",
-        ),
-        isEmpty,
+  test(
+    'upgrades a version-zero database without losing existing rows',
+    () async {
+      sqfliteFfiInit();
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_upgrade_test_',
       );
-    } finally {
-      await backupDatabase.close();
-    }
-  });
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final databasePath = p.join(
+        temporaryDirectory.path,
+        'do_right_now.sqlite',
+      );
+      final legacyDatabase = await databaseFactoryFfi.openDatabase(
+        databasePath,
+      );
+      await legacyDatabase.execute(
+        'CREATE TABLE existing_data (value TEXT NOT NULL)',
+      );
+      await legacyDatabase.insert('existing_data', {'value': 'keep me'});
+      await legacyDatabase.close();
+
+      final upgradedDatabase = await localDatabase.open();
+      try {
+        expect(await upgradedDatabase.getVersion(), 1);
+        expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
+        expect(await upgradedDatabase.query('existing_data'), [
+          {'value': 'keep me'},
+        ]);
+      } finally {
+        await upgradedDatabase.close();
+      }
+
+      final migrationBackups = (await temporaryDirectory.list().toList())
+          .whereType<File>()
+          .where((file) => file.path.contains('backup-v0-to-v1-'))
+          .toList();
+      expect(migrationBackups, hasLength(1));
+
+      final backupDatabase = await databaseFactoryFfi.openDatabase(
+        migrationBackups.single.path,
+      );
+      try {
+        expect(await backupDatabase.getVersion(), 0);
+        expect(await backupDatabase.query('existing_data'), [
+          {'value': 'keep me'},
+        ]);
+        expect(
+          await backupDatabase.rawQuery(
+            "SELECT name FROM sqlite_master WHERE name = 'task_statuses'",
+          ),
+          isEmpty,
+        );
+      } finally {
+        await backupDatabase.close();
+      }
+    },
+  );
 
   test(
     'rolls back a failed migration and retains the original database',
@@ -215,9 +301,7 @@ void main() {
       await legacyDatabase.insert('projects', {'name': 'keep me'});
       await legacyDatabase.close();
 
-      final localDatabase = LocalDatabase(
-        supportDirectory: temporaryDirectory,
-      );
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
       await expectLater(localDatabase.open(), throwsA(anything));
 
       final unchangedDatabase = await databaseFactoryFfi.openDatabase(
@@ -257,4 +341,157 @@ void main() {
       }
     },
   );
+
+  test(
+    'creates a restorable user backup and restores it transactionally',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_user_backup_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      addTearDown(database.close);
+      await _insertTask(database, 'Before backup');
+      final backupPath = p.join(temporaryDirectory.path, 'user-backup.sqlite');
+
+      await localDatabase.createBackup(database, backupPath);
+      expect(await File(backupPath).exists(), isTrue);
+
+      await database.update('tasks', {'title': 'Changed after backup'});
+      await localDatabase.restoreBackup(backupPath, database: database);
+
+      expect(
+        (await database.query('tasks', columns: ['title'])).single['title'],
+        'Before backup',
+      );
+    },
+  );
+
+  test(
+    'exports and imports JSON without partial changes on invalid input',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_json_transfer_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      addTearDown(database.close);
+      await _insertTask(database, 'Exported task');
+      final exportPath = p.join(temporaryDirectory.path, 'tasks.json');
+
+      await localDatabase.exportJson(database, exportPath);
+      await database.update('tasks', {'title': 'Changed after export'});
+      await localDatabase.importJson(exportPath, database: database);
+
+      expect(
+        (await database.query('tasks', columns: ['title'])).single['title'],
+        'Exported task',
+      );
+
+      final invalidExportPath = p.join(temporaryDirectory.path, 'invalid.json');
+      final invalidExport = jsonDecode(
+        await File(exportPath).readAsString(),
+      ) as Map<String, dynamic>;
+      final invalidTables = invalidExport['tables'] as Map<String, dynamic>;
+      final invalidTasks = invalidTables['tasks'] as List<dynamic>;
+      (invalidTasks.single as Map<String, dynamic>)['title'] = '';
+      await File(invalidExportPath).writeAsString(jsonEncode(invalidExport));
+      await expectLater(
+        localDatabase.importJson(invalidExportPath, database: database),
+        throwsA(isA<PersistenceException>()),
+      );
+      expect(
+        (await database.query('tasks', columns: ['title'])).single['title'],
+        'Exported task',
+      );
+    },
+  );
+
+  test('preserves a damaged database and exports recoverable rows', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'do_right_now_corruption_test_',
+    );
+    addTearDown(() => temporaryDirectory.delete(recursive: true));
+    final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+    final databasePath = p.join(temporaryDirectory.path, 'do_right_now.sqlite');
+    final damagedBytes = 'not a sqlite database'.codeUnits;
+    await File(databasePath).writeAsBytes(damagedBytes);
+
+    await expectLater(
+      localDatabase.open(),
+      throwsA(isA<DatabaseRecoveryRequired>()),
+    );
+    final preservedFiles = (await temporaryDirectory.list().toList())
+        .whereType<File>()
+        .where((file) => file.path.contains('.damaged-'))
+        .toList();
+    expect(preservedFiles, hasLength(1));
+    expect(await File(databasePath).readAsBytes(), damagedBytes);
+    expect(await preservedFiles.single.readAsBytes(), damagedBytes);
+
+    final exportPath = p.join(temporaryDirectory.path, 'recoverable.json');
+    await localDatabase.exportRecoverableData(databasePath, exportPath);
+    expect(await File(exportPath).exists(), isTrue);
+  });
+
+  test(
+    'restores a known-good backup after corruption without losing the source',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_recovery_restore_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      await _insertTask(database, 'Recoverable task');
+      final backupPath = p.join(temporaryDirectory.path, 'known-good.sqlite');
+      await localDatabase.createBackup(database, backupPath);
+      await database.close();
+
+      final databasePath = p.join(
+        temporaryDirectory.path,
+        'do_right_now.sqlite',
+      );
+      final damagedBytes = 'damaged original'.codeUnits;
+      await File(databasePath).writeAsBytes(damagedBytes);
+      await expectLater(
+        localDatabase.open(),
+        throwsA(isA<DatabaseRecoveryRequired>()),
+      );
+
+      await localDatabase.restoreBackup(backupPath);
+      final restoredDatabase = await localDatabase.open();
+      addTearDown(restoredDatabase.close);
+      expect(
+        (await restoredDatabase.query(
+          'tasks',
+          columns: ['title'],
+        )).single['title'],
+        'Recoverable task',
+      );
+      expect(
+        (await temporaryDirectory.list().toList()).whereType<File>().where(
+          (file) => file.path.contains('.pre-restore-'),
+        ),
+        isNotEmpty,
+      );
+    },
+  );
+}
+
+Future<int> _insertTask(Database database, String title) async {
+  final statuses = await database.query(
+    'task_statuses',
+    columns: ['id'],
+    where: 'name = ?',
+    whereArgs: ['To do'],
+  );
+  return database.insert('tasks', {
+    'title': title,
+    'status_id': statuses.single['id'],
+  });
 }

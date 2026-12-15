@@ -1,0 +1,166 @@
+import 'dart:io';
+
+import 'package:do_right_now/features/persistence/local_database.dart';
+import 'package:do_right_now/features/sessions/session_repository.dart';
+import 'package:do_right_now/features/tasks/task_repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  late Directory temporaryDirectory;
+  late LocalDatabase localDatabase;
+  late Database database;
+  late TaskRepository tasks;
+
+  setUp(() async {
+    temporaryDirectory = await Directory.systemTemp.createTemp(
+      'do_right_now_tasks_test_',
+    );
+    localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+    database = await localDatabase.open();
+    tasks = TaskRepository(localDatabase: localDatabase, database: database);
+  });
+
+  tearDown(() async {
+    await database.close();
+    await temporaryDirectory.delete(recursive: true);
+  });
+
+  test(
+    'creates, edits, selects, and persists task notes and metadata',
+    () async {
+      final statuses = await tasks.getStatuses();
+      final task = await tasks.createTask(
+        title: '  Write the report  ',
+        priority: TaskPriority.high,
+      );
+
+      expect(task.title, 'Write the report');
+      expect(task.statusName, 'To do');
+      expect(task.priority, TaskPriority.high);
+      expect(task.note, isEmpty);
+
+      await tasks.updateTask(
+        task.id,
+        title: 'Finish the report',
+        statusId: statuses[1].id,
+        priority: TaskPriority.medium,
+      );
+      await tasks.saveNote(task.id, '**Key findings**\n\n- Review data');
+
+      final updatedTask = await tasks.getTask(task.id);
+      expect(updatedTask?.title, 'Finish the report');
+      expect(updatedTask?.statusName, 'In progress');
+      expect(updatedTask?.priority, TaskPriority.medium);
+      expect(updatedTask?.note, '**Key findings**\n\n- Review data');
+
+      await database.close();
+      database = await localDatabase.open();
+      tasks = TaskRepository(localDatabase: localDatabase, database: database);
+
+      final reopenedTask = await tasks.getTask(task.id);
+      expect(reopenedTask?.title, 'Finish the report');
+      expect(reopenedTask?.note, '**Key findings**\n\n- Review data');
+    },
+  );
+
+  test(
+    'archives reversibly and permanent deletion removes task and note',
+    () async {
+      final task = await tasks.createTask(title: 'Keep my notes');
+      await tasks.saveNote(task.id, 'Persistent note');
+
+      await tasks.setArchived(task.id, archived: true);
+      expect(await tasks.getTasks(), isEmpty);
+      expect(
+        (await tasks.getTasks(includeArchived: true)).single.isArchived,
+        isTrue,
+      );
+
+      await tasks.setArchived(task.id, archived: false);
+      expect((await tasks.getTask(task.id))?.note, 'Persistent note');
+
+      await tasks.deleteTask(task.id);
+      expect(await tasks.getTask(task.id), isNull);
+      expect(
+        await database.query(
+          'notes',
+          where: 'task_id = ?',
+          whereArgs: [task.id],
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('keeps each task note associated with its own task', () async {
+    final firstTask = await tasks.createTask(title: 'First task');
+    final secondTask = await tasks.createTask(title: 'Second task');
+
+    await tasks.saveNote(firstTask.id, 'First task notes');
+    await tasks.saveNote(secondTask.id, 'Second task notes');
+
+    expect((await tasks.getTask(firstTask.id))?.note, 'First task notes');
+    expect((await tasks.getTask(secondTask.id))?.note, 'Second task notes');
+  });
+
+  test('wraps failed task reads and rolls back failed writes', () async {
+    final task = await tasks.createTask(title: 'Stored task');
+    await database.execute('''
+      CREATE TRIGGER reject_task_update
+      BEFORE UPDATE ON tasks
+      BEGIN
+        SELECT RAISE(ABORT, 'private database details');
+      END
+    ''');
+
+    await expectLater(
+      tasks.updateTask(task.id, title: 'Not saved'),
+      throwsA(
+        isA<PersistenceException>().having(
+          (error) => error.operation,
+          'operation',
+          PersistenceOperation.writing,
+        ),
+      ),
+    );
+    expect((await tasks.getTask(task.id))?.title, 'Stored task');
+
+    await database.close();
+    await expectLater(
+      tasks.getTasks(),
+      throwsA(
+        isA<PersistenceException>().having(
+          (error) => error.operation,
+          'operation',
+          PersistenceOperation.reading,
+        ),
+      ),
+    );
+    database = await localDatabase.open();
+  });
+
+  test('task deletion retains its session snapshot for history', () async {
+    var now = DateTime.utc(2026, 12, 14, 12);
+    final task = await tasks.createTask(title: 'Session task');
+    final sessions = SessionRepository(
+      localDatabase: localDatabase,
+      database: database,
+      clock: () => now,
+    );
+    final session = await sessions.startSession(
+      taskId: task.id,
+      taskTitle: task.title,
+      mode: SessionMode.stopwatch,
+    );
+    now = now.add(const Duration(seconds: 45));
+    await sessions.finishSession(session.id);
+
+    await tasks.deleteTask(task.id);
+
+    final history = await sessions.getSessionsForTask(task.id);
+    expect(history, hasLength(1));
+    expect(history.single.taskTitle, 'Session task');
+    expect(history.single.elapsedSeconds, 45);
+  });
+}

@@ -1,0 +1,447 @@
+import 'package:do_right_now/features/persistence/local_database.dart';
+import 'package:do_right_now/features/sessions/session_repository.dart';
+import 'package:do_right_now/features/tasks/task_repository.dart';
+import 'package:do_right_now/features/tasks/task_workspace.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  testWidgets('task, note, and session actions are usable from the workspace', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final sessionRepository = _MemorySessionStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: sessionRepository,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
+
+    await tester.tap(find.byTooltip('Create task'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, 'Prepare release');
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+    expect(find.text('Prepare release'), findsWidgets);
+
+    await tester.enterText(
+      find.byKey(const Key('task-note-field')),
+      '**Release notes**',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Save note'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.text('Save note'));
+    await tester.pump(const Duration(milliseconds: 500));
+    final task = taskRepository.tasks.single;
+    expect(task.note, '**Release notes**');
+
+    await tester.scrollUntilVisible(
+      find.text('Start session'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.text('Start session'));
+    await tester.scrollUntilVisible(
+      find.text('Pause'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await _pumpUntil(tester, find.text('Pause'));
+    expect(find.text('Pause'), findsOneWidget);
+    expect(sessionRepository.activeSession?.taskId, task.id);
+
+    await tester.tap(find.text('Pause'));
+    await tester.scrollUntilVisible(
+      find.text('Resume'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await _pumpUntil(tester, find.text('Resume'));
+    expect(find.text('Resume'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Finish and record'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.text('Finish and record'));
+    await tester.scrollUntilVisible(
+      find.text('stopwatch · completed'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await _pumpUntil(tester, find.text('stopwatch · completed'));
+    expect(find.text('Session history'), findsOneWidget);
+    expect(
+      sessionRepository.getSessions(task.id).single.status,
+      SessionStatus.completed,
+    );
+  });
+
+  testWidgets('shows a safe banner when a task read fails', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore(failReads: true);
+    final sessionRepository = _MemorySessionStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: sessionRepository,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(
+      tester,
+      find.textContaining('Your local data could not be read'),
+    );
+
+    expect(
+      find.textContaining('Your local data could not be read'),
+      findsWidgets,
+    );
+    expect(find.textContaining('sqlite'), findsNothing);
+  });
+
+  testWidgets('shows a safe banner when saving a note fails', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore(failWrites: true)
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Existing task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+    final sessionRepository = _MemorySessionStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: sessionRepository,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Existing task'));
+    await tester.tap(find.text('Existing task'));
+    await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+    await tester.enterText(
+      find.byKey(const Key('task-note-field')),
+      'Unsaved note',
+    );
+    await tester.scrollUntilVisible(
+      find.text('Save note'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.text('Save note'));
+    await _pumpUntil(
+      tester,
+      find.textContaining('Your changes could not be saved'),
+    );
+
+    expect(find.textContaining('private database details'), findsNothing);
+  });
+}
+
+Future<void> _pumpUntil(WidgetTester tester, Finder target) async {
+  for (var frame = 0; frame < 100 && target.evaluate().isEmpty; frame++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(target, findsWidgets);
+}
+
+Finder _taskDetailsScrollable() => find.byType(Scrollable).last;
+
+class _MemoryTaskStore implements TaskStore {
+  _MemoryTaskStore({this.failReads = false, this.failWrites = false});
+
+  final bool failReads;
+  final bool failWrites;
+  final statuses = const [
+    TaskStatus(id: 1, name: 'To do', sortOrder: 0),
+    TaskStatus(id: 2, name: 'In progress', sortOrder: 1),
+    TaskStatus(id: 3, name: 'Done', sortOrder: 2),
+  ];
+  final tasks = <TaskRecord>[];
+  var _nextId = 1;
+
+  @override
+  Future<List<TaskStatus>> getStatuses() async => statuses;
+
+  @override
+  Future<List<TaskRecord>> getTasks({bool includeArchived = false}) async {
+    if (failReads) {
+      throw const PersistenceException(
+        operation: PersistenceOperation.reading,
+        cause: 'private database details',
+      );
+    }
+    return tasks
+        .where((task) => includeArchived || !task.isArchived)
+        .toList(growable: false);
+  }
+
+  @override
+  Future<TaskRecord?> getTask(int taskId) async => _findTask(taskId);
+
+  @override
+  Future<TaskRecord> createTask({
+    required String title,
+    int? statusId,
+    TaskPriority priority = TaskPriority.medium,
+  }) async {
+    _throwWriteError();
+    final status = statuses.firstWhere((item) => item.id == (statusId ?? 1));
+    final task = TaskRecord(
+      id: _nextId++,
+      title: title.trim(),
+      statusId: status.id,
+      statusName: status.name,
+      priority: priority,
+      note: '',
+      isArchived: false,
+    );
+    tasks.add(task);
+    return task;
+  }
+
+  @override
+  Future<void> updateTask(
+    int taskId, {
+    String? title,
+    int? statusId,
+    TaskPriority? priority,
+  }) async {
+    _throwWriteError();
+    final taskIndex = tasks.indexWhere((item) => item.id == taskId);
+    if (taskIndex < 0) {
+      throw TaskNotFoundException(taskId);
+    }
+    final previous = tasks[taskIndex];
+    final status = statuses.firstWhere(
+      (item) => item.id == (statusId ?? previous.statusId),
+    );
+    tasks[taskIndex] = TaskRecord(
+      id: previous.id,
+      title: title?.trim() ?? previous.title,
+      statusId: status.id,
+      statusName: status.name,
+      priority: priority ?? previous.priority,
+      note: previous.note,
+      isArchived: previous.isArchived,
+      dueDate: previous.dueDate,
+    );
+  }
+
+  @override
+  Future<void> saveNote(int taskId, String markdown) async {
+    _throwWriteError();
+    final taskIndex = tasks.indexWhere((item) => item.id == taskId);
+    if (taskIndex < 0) {
+      throw TaskNotFoundException(taskId);
+    }
+    final previous = tasks[taskIndex];
+    tasks[taskIndex] = TaskRecord(
+      id: previous.id,
+      title: previous.title,
+      statusId: previous.statusId,
+      statusName: previous.statusName,
+      priority: previous.priority,
+      note: markdown,
+      isArchived: previous.isArchived,
+      dueDate: previous.dueDate,
+    );
+  }
+
+  @override
+  Future<void> setArchived(int taskId, {required bool archived}) async {
+    _throwWriteError();
+    final index = tasks.indexWhere((task) => task.id == taskId);
+    if (index < 0) {
+      throw TaskNotFoundException(taskId);
+    }
+    final task = tasks[index];
+    tasks[index] = TaskRecord(
+      id: task.id,
+      title: task.title,
+      statusId: task.statusId,
+      statusName: task.statusName,
+      priority: task.priority,
+      note: task.note,
+      isArchived: archived,
+      dueDate: task.dueDate,
+    );
+  }
+
+  @override
+  Future<void> deleteTask(int taskId) async {
+    _throwWriteError();
+    tasks.removeWhere((task) => task.id == taskId);
+  }
+
+  void _throwWriteError() {
+    if (failWrites) {
+      throw const PersistenceException(
+        operation: PersistenceOperation.writing,
+        cause: 'private database details',
+      );
+    }
+  }
+
+  TaskRecord? _findTask(int taskId) {
+    for (final task in tasks) {
+      if (task.id == taskId) {
+        return task;
+      }
+    }
+    return null;
+  }
+}
+
+class _MemorySessionStore implements SessionStore {
+  final _sessions = <SessionRecord>[];
+  var _nextId = 1;
+  DateTime _now = DateTime.utc(2026, 12, 14, 12);
+
+  SessionRecord? get activeSession {
+    for (final session in _sessions) {
+      if (session.status == SessionStatus.running) {
+        return session;
+      }
+    }
+    for (final session in _sessions.reversed) {
+      if (session.status == SessionStatus.paused) {
+        return session;
+      }
+    }
+    return null;
+  }
+
+  List<SessionRecord> getSessions(int taskId) => _sessions
+      .where((session) => session.taskId == taskId)
+      .toList(growable: false);
+
+  @override
+  Future<SessionRecord?> getActiveSession() async => activeSession;
+
+  @override
+  Future<List<SessionRecord>> getSessionsForTask(int taskId) async =>
+      getSessions(taskId);
+
+  @override
+  Future<SessionRecord> startSession({
+    required int taskId,
+    required String taskTitle,
+    required SessionMode mode,
+    int? targetSeconds,
+  }) async {
+    if (_sessions.any((session) => session.status == SessionStatus.running)) {
+      throw StateError(
+        'Pause or finish the running session before starting another.',
+      );
+    }
+    final session = SessionRecord(
+      id: _nextId++,
+      taskId: taskId,
+      taskTitle: taskTitle,
+      mode: mode,
+      status: SessionStatus.running,
+      startedAt: _now,
+      activeSince: _now,
+      targetSeconds: targetSeconds,
+      elapsedSeconds: 0,
+    );
+    _sessions.add(session);
+    return session;
+  }
+
+  @override
+  Future<void> pauseSession(int sessionId) async {
+    final session = _findSession(sessionId);
+    _replaceSession(
+      session,
+      status: SessionStatus.paused,
+      elapsedSeconds: session.elapsedAt(_now),
+      activeSince: null,
+    );
+  }
+
+  @override
+  Future<void> resumeSession(int sessionId) async {
+    if (_sessions.any((session) => session.status == SessionStatus.running)) {
+      throw StateError(
+        'Pause or finish the running session before resuming another.',
+      );
+    }
+    final session = _findSession(sessionId);
+    _replaceSession(session, status: SessionStatus.running, activeSince: _now);
+  }
+
+  @override
+  Future<void> finishSession(int sessionId) async {
+    final session = _findSession(sessionId);
+    _replaceSession(
+      session,
+      status: SessionStatus.completed,
+      elapsedSeconds: session.elapsedAt(_now),
+      activeSince: null,
+      endedAt: _now,
+    );
+  }
+
+  @override
+  Future<void> discardSession(int sessionId) async {
+    _sessions.removeWhere((session) => session.id == sessionId);
+  }
+
+  SessionRecord _findSession(int sessionId) =>
+      _sessions.firstWhere((session) => session.id == sessionId);
+
+  void _replaceSession(
+    SessionRecord previous, {
+    required SessionStatus status,
+    int? elapsedSeconds,
+    DateTime? activeSince,
+    DateTime? endedAt,
+  }) {
+    final index = _sessions.indexOf(previous);
+    _sessions[index] = SessionRecord(
+      id: previous.id,
+      taskId: previous.taskId,
+      taskTitle: previous.taskTitle,
+      mode: previous.mode,
+      status: status,
+      startedAt: previous.startedAt,
+      activeSince: activeSince,
+      endedAt: endedAt,
+      targetSeconds: previous.targetSeconds,
+      elapsedSeconds: elapsedSeconds ?? previous.elapsedSeconds,
+    );
+    _now = _now.add(const Duration(seconds: 1));
+  }
+}

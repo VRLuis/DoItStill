@@ -1,9 +1,98 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../features/persistence/local_database.dart';
+import '../features/sessions/session_repository.dart';
+import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
 
-class DoRightNowApp extends StatelessWidget {
-  const DoRightNowApp({super.key});
+class DoRightNowApp extends StatefulWidget {
+  const DoRightNowApp({super.key, this.localDatabase});
+
+  final LocalDatabase? localDatabase;
+
+  @override
+  State<DoRightNowApp> createState() => _DoRightNowAppState();
+}
+
+class _DoRightNowAppState extends State<DoRightNowApp> {
+  late final LocalDatabase _localDatabase;
+  Database? _database;
+  TaskRepository? _taskRepository;
+  SessionRepository? _sessionRepository;
+  DatabaseRecoveryRequired? _recoveryRequired;
+  String? _startupErrorMessage;
+  bool _isInitializingPersistence = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _localDatabase = widget.localDatabase ?? LocalDatabase();
+    unawaited(_initializePersistence());
+  }
+
+  Future<void> _initializePersistence() async {
+    try {
+      final database = await _localDatabase.open();
+      if (!mounted) {
+        await database.close();
+        return;
+      }
+      _taskRepository = TaskRepository(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      _sessionRepository = SessionRepository(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      setState(() {
+        _database = database;
+        _recoveryRequired = null;
+        _startupErrorMessage = null;
+        _isInitializingPersistence = false;
+      });
+    } on DatabaseRecoveryRequired catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _recoveryRequired = error;
+        _startupErrorMessage = error.userMessage;
+        _isInitializingPersistence = false;
+      });
+    } on PersistenceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _startupErrorMessage = error.userMessage;
+        _isInitializingPersistence = false;
+      });
+    }
+  }
+
+  Future<void> _completeRecovery() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isInitializingPersistence = true;
+      _startupErrorMessage = null;
+    });
+    await _initializePersistence();
+  }
+
+  @override
+  void dispose() {
+    final database = _database;
+    if (database != null) {
+      unawaited(database.close());
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +113,19 @@ class DoRightNowApp extends StatelessWidget {
         useMaterial3: true,
       ),
       themeMode: ThemeMode.system,
-      home: const MainShell(),
+      home: _isInitializingPersistence
+          ? const Scaffold(body: Center(child: Text('Preparing local data…')))
+          : MainShell(
+              persistenceErrorMessage: _recoveryRequired == null
+                  ? _startupErrorMessage
+                  : null,
+              taskRepository: _taskRepository,
+              sessionRepository: _sessionRepository,
+              localDatabase: _localDatabase,
+              database: _database,
+              recoveryRequired: _recoveryRequired,
+              onRecoveryComplete: _completeRecovery,
+            ),
     );
   }
 }

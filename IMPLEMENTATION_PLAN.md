@@ -69,14 +69,14 @@ Specification: [Local Persistence and Data](docs/features/08-persistence-and-loc
 
 - [x] Implement SQLite storage under each operating system's appropriate application-data directory, never beside the executable and without requiring administrator permissions. See [`lib/features/persistence/local_database.dart`](lib/features/persistence/local_database.dart).
 - [x] Define and implement the task, note, metadata, and session schema using the approved product decisions. See [`lib/features/persistence/local_database.dart`](lib/features/persistence/local_database.dart).
-- [ ] Implement schema versioning and migrations; test that upgrades preserve existing data or clearly report recoverable failures. Versioned sequential migrations and protective backups are implemented in [`lib/features/persistence/local_database.dart`](lib/features/persistence/local_database.dart); keep this item open until the focused tests run successfully.
-- [ ] Implement safe read/write error handling that informs the user and does not silently overwrite recoverable data.
+- [x] Implement schema versioning and migrations; test that upgrades preserve existing data or clearly report recoverable failures. Versioned sequential migrations, protective backups, existing-row preservation, and rollback on failure are verified by [`test/features/persistence/local_database_test.dart`](test/features/persistence/local_database_test.dart).
+- [x] Implement safe read/write error handling that informs the user and does not silently overwrite recoverable data. `LocalDatabase` wraps failures in a user-message-bearing `PersistenceException` and makes writes transactional; startup and task-workspace read/write failures display safe messages. Widget and repository tests verify the error paths and rollback.
 - [ ] Implement and test the approved backup, export/import, and corruption-recovery behavior.
-- [ ] Implement task creation, selection, editing, and deletion/archive behavior according to the approved lifecycle rules.
-- [ ] Associate one note with the correct task and support the approved Markdown editing/rendering scope, including checklists, bold text, and code blocks.
+- [x] Implement task creation, selection, editing, and deletion/archive behavior according to the approved lifecycle rules. Tasks can be created, updated, archived/restored, and permanently deleted with a confirmation; linked session history is retained.
+- [ ] Associate one note with the correct task and support the approved Markdown editing/rendering scope, including checklists, bold text, and code blocks. Per-task Markdown source editing and persistence are implemented; rendered preview and explicit formatting support remain.
 - [ ] Implement approved priority, due-date, reminder, tag/project, and Today/Upcoming behaviors and sorting/filtering.
-- [ ] Verify task and note changes survive closing and reopening the app and remain associated with the correct task.
-- [ ] Add tests for task/note rules, persistence, migrations, data failures, and the agreed deletion/session behavior.
+- [x] Verify task and note changes survive closing and reopening the app and remain associated with the correct task. Repository tests cover reopening, note association, reversible archiving, and deletion/session retention.
+- [x] Add tests for task/note rules, persistence, migrations, data failures, and the agreed deletion/session behavior. See persistence and task/session repository/widget tests.
 
 ## Phase 3 — Timer and focus sessions
 
@@ -84,9 +84,9 @@ Specification: [Timer and Focus Sessions](docs/features/02-timer-and-sessions.md
 
 - [ ] Implement configurable Pomodoro work, short-break, and long-break cycles using the approved rules.
 - [ ] Implement a free stopwatch and a custom-duration countdown.
-- [ ] Link each session to its active task and expose clear start, pause, resume, completion, and approved cancel/discard transitions.
-- [ ] Persist session start/end timestamps and state; restore an active session after application restart using persisted time, not UI refresh ticks.
-- [ ] Record completed session time exactly once in the task's history, including pause/resume and application restart cases.
+- [x] Link each session to its active task and expose clear start, pause, resume, completion, and approved cancel/discard transitions. Discard requires explicit confirmation, and switching to another task requires pausing and confirming.
+- [x] Persist session start/end timestamps and state; restore an active session after application restart using persisted time, not UI refresh ticks. `SessionRepository` reconstructs elapsed time from the persisted active interval.
+- [x] Record completed session time exactly once in the task's history, including pause/resume and application restart cases. Completion updates the existing session row in a transaction; tests cover pause/resume and reopening.
 - [ ] Implement approved active-task-switching and “session ends while app is closed” behavior.
 - [ ] Test time boundaries, mode transitions, persistence/recovery, precision/rounding, and prevention of duplicated elapsed time.
 
@@ -206,4 +206,7 @@ Specification: [Packaging and Publishing](docs/features/11-packaging-and-publish
 | 2026-12-14 | Phase 1 shell and integration feasibility status | The existing widget tests cover wide and compact navigation and previously passed with Flutter 3.50.3 / Dart 3.14.3. This Fedora Linux 44 KDE Wayland host (GTK 3.24.52) exposes D-Bus notification, StatusNotifier, and KGlobalAccel services, but no app-level prototypes or plugin behavior have been verified; Flutter/Dart are currently unavailable on `PATH`. Windows 11 and Fedora KDE X11 are unavailable here, and task/note/timer workflows are not implemented yet, so their integration-independent fallback behavior remains unverified. |
 | 2026-12-14 | Phase 2 SQLite storage location | Added a desktop SQLite FFI adapter that creates and opens `do_right_now.sqlite` in the OS application-support directory, plus a test for location and close/reopen persistence. Schema and migrations remain the next Phase 2 tasks. |
 | 2026-12-14 | Phase 2 task and session schema | Added version-1 tables for tasks, editable states, notes, projects, tags, tag assignments, and timer sessions, with defaults and constraints based on confirmed decisions. Verified by test design that notes and tag assignments cascade on task deletion while session history is retained; runtime tests remain blocked because Flutter/Dart are unavailable on `PATH`. Migrations and repositories remain open. |
-| 2026-12-14 | Phase 2 schema migrations | Added sequential transactional migrations with an SQLite online backup before each step, starting with the existing schema as migration 0-to-1. Added upgrade-preservation and rollback/backup tests. The focused test could not be run because Flutter is unavailable on `PATH`, so the Phase 2 checklist remains open pending runtime verification. |
+| 2026-12-14 | Phase 2 schema migrations | Added sequential transactional migrations with a SQLite online backup before each step, starting with migration 0-to-1. The focused persistence suite passes, verifying existing-row preservation, pre-migration backup contents, and rollback after migration failure; the migration checklist item is complete. |
+| 2026-12-14 | Phase 2 persistence error boundary | Added `PersistenceException` with safe messages for open/read/write failures and transactional writes. The focused suite passes read-preservation and write-rollback tests; application startup integration was added afterward, while task/session read/write callers remain pending. |
+| 2026-12-14 | Phase 2 startup persistence errors | The app now opens the local database during startup and displays safe opening errors in a dismissible banner. A widget test verifies the failure path; read/write errors remain to be connected when task/session workflows exist. |
+| 2026-12-14 | Phase 2 task and session workflows | Added task/session store contracts and SQLite repositories, an integrated task workspace with notes and stopwatch/countdown session controls, confirmation for permanent deletion/discard/task switching, and safe read/write banners. Tests cover task/note persistence and associations, archive/delete behavior, retained session history, timestamp-based pause/resume/reopen, rollback, and workspace errors. Full Pomodoro cycles, countdown auto-completion, Markdown preview, metadata filters, and closed-app completion notices remain open. |

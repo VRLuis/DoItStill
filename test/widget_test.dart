@@ -1,4 +1,4 @@
-import 'package:do_right_now/app/do_right_now_app.dart';
+import 'package:do_right_now/app/main_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -7,7 +7,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(const DoRightNowApp());
+    await tester.pumpWidget(const MaterialApp(home: MainShell()));
 
     expect(find.byType(NavigationRail), findsOneWidget);
     expect(find.text('Today view'), findsOneWidget);
@@ -22,7 +22,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(600, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    await tester.pumpWidget(const DoRightNowApp());
+    await tester.pumpWidget(const MaterialApp(home: MainShell()));
 
     expect(find.byType(NavigationRail), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);

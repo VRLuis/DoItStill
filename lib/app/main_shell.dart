@@ -1,7 +1,32 @@
 import 'package:flutter/material.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../features/persistence/local_database.dart';
+import '../features/sessions/session_repository.dart';
+import '../features/tasks/task_repository.dart';
+import '../features/tasks/task_workspace.dart';
+import 'persistence_actions_dialog.dart';
+import 'persistence_error_presenter.dart';
 
 class MainShell extends StatefulWidget {
-  const MainShell({super.key});
+  const MainShell({
+    super.key,
+    this.persistenceErrorMessage,
+    this.taskRepository,
+    this.sessionRepository,
+    this.localDatabase,
+    this.database,
+    this.recoveryRequired,
+    this.onRecoveryComplete,
+  });
+
+  final String? persistenceErrorMessage;
+  final TaskStore? taskRepository;
+  final SessionStore? sessionRepository;
+  final LocalDatabase? localDatabase;
+  final Database? database;
+  final DatabaseRecoveryRequired? recoveryRequired;
+  final Future<void> Function()? onRecoveryComplete;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -32,9 +57,98 @@ class _MainShellState extends State<MainShell> {
   ];
 
   int _selectedIndex = 0;
+  int _workspaceGeneration = 0;
+  String? _presentedPersistenceError;
+
+  @override
+  void initState() {
+    super.initState();
+    _schedulePersistenceError();
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _schedulePersistenceError();
+  }
+
+  void _schedulePersistenceError() {
+    final message = widget.persistenceErrorMessage;
+    if (message == null || message == _presentedPersistenceError) {
+      return;
+    }
+
+    _presentedPersistenceError = message;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        showPersistenceError(context, message);
+      }
+    });
+  }
 
   void _selectDestination(int index) {
     setState(() => _selectedIndex = index);
+  }
+
+  Future<void> _showPersistenceActions() async {
+    final localDatabase = widget.localDatabase;
+    if (localDatabase == null) {
+      return;
+    }
+    await showPersistenceActionsDialog(
+      context: context,
+      localDatabase: localDatabase,
+      database: widget.database,
+      recoveryRequired: widget.recoveryRequired,
+      onRecoveryComplete: widget.onRecoveryComplete,
+      onDataChanged: () {
+        if (mounted) {
+          setState(() => _workspaceGeneration++);
+        }
+      },
+    );
+  }
+
+  Widget _buildRecoveryMessage(BuildContext context) {
+    final recovery = widget.recoveryRequired!;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 40,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(height: 16),
+                Text(
+                  'Local data recovery required',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(recovery.userMessage),
+                const SizedBox(height: 12),
+                SelectableText(
+                  'Preserved copy: ${recovery.preservedDatabasePath}',
+                ),
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _showPersistenceActions,
+                  icon: const Icon(Icons.restore),
+                  label: const Text('Open recovery options'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -44,8 +158,24 @@ class _MainShellState extends State<MainShell> {
         final isCompact = constraints.maxWidth < 760;
         final destination = _destinations[_selectedIndex];
 
+        final needsRecovery =
+            widget.database == null && widget.recoveryRequired != null;
+        final canManagePersistence =
+            widget.localDatabase != null &&
+            (widget.database != null || needsRecovery);
+
         return Scaffold(
-          appBar: AppBar(title: const Text('DoRightNow')),
+          appBar: AppBar(
+            title: const Text('DoRightNow'),
+            actions: [
+              if (canManagePersistence)
+                IconButton(
+                  tooltip: needsRecovery ? 'Recover local data' : 'Local data',
+                  onPressed: _showPersistenceActions,
+                  icon: const Icon(Icons.storage_outlined),
+                ),
+            ],
+          ),
           body: Row(
             children: [
               if (!isCompact) ...[
@@ -65,29 +195,38 @@ class _MainShellState extends State<MainShell> {
                 const VerticalDivider(width: 1),
               ],
               Expanded(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        destination.selectedIcon,
-                        size: 48,
-                        color: Theme.of(context).colorScheme.primary,
+                child: needsRecovery
+                    ? _buildRecoveryMessage(context)
+                    : widget.taskRepository != null &&
+                          widget.sessionRepository != null
+                    ? TaskWorkspace(
+                        key: ValueKey(_workspaceGeneration),
+                        taskRepository: widget.taskRepository!,
+                        sessionRepository: widget.sessionRepository!,
+                      )
+                    : Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              destination.selectedIcon,
+                              size: 48,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              '${destination.label} view',
+                              style: Theme.of(context).textTheme.headlineSmall,
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              'Feature screens will be added in later phases.',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      Text(
-                        '${destination.label} view',
-                        style: Theme.of(context).textTheme.headlineSmall,
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'Feature screens will be added in later phases.',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
-                  ),
-                ),
               ),
             ],
           ),
