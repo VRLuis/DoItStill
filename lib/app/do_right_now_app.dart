@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/persistence/local_database.dart';
+import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
+import '../features/sessions/session_settings_repository.dart';
 import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
 
@@ -21,7 +23,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
   late final LocalDatabase _localDatabase;
   Database? _database;
   TaskRepository? _taskRepository;
-  SessionRepository? _sessionRepository;
+  SessionCoordinator? _sessionCoordinator;
   DatabaseRecoveryRequired? _recoveryRequired;
   String? _startupErrorMessage;
   bool _isInitializingPersistence = true;
@@ -44,9 +46,17 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         localDatabase: _localDatabase,
         database: database,
       );
-      _sessionRepository = SessionRepository(
+      final sessionRepository = SessionRepository(
         localDatabase: _localDatabase,
         database: database,
+      );
+      final settingsRepository = SessionSettingsRepository(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      _sessionCoordinator = SessionCoordinator(
+        sessionStore: sessionRepository,
+        settingsStore: settingsRepository,
       );
       setState(() {
         _database = database;
@@ -109,7 +119,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
                   ? _startupErrorMessage
                   : null,
               taskRepository: _taskRepository,
-              sessionRepository: _sessionRepository,
+              sessionCoordinator: _sessionCoordinator,
               localDatabase: _localDatabase,
               database: _database,
               recoveryRequired: _recoveryRequired,

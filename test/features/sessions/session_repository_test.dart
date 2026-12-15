@@ -94,6 +94,50 @@ void main() {
     },
   );
 
+  test('completes a timed session once at its exact target boundary', () async {
+    final session = await sessions.startSession(
+      taskId: 12,
+      taskTitle: 'Focus',
+      mode: SessionMode.pomodoroWork,
+      targetSeconds: 30,
+    );
+    now = now.add(const Duration(seconds: 29));
+    expect(await sessions.completeTimedSessionAtTarget(session.id), isNull);
+
+    now = now.add(const Duration(seconds: 5));
+    final completed = await sessions.completeTimedSessionAtTarget(session.id);
+    expect(completed?.status, SessionStatus.completed);
+    expect(completed?.elapsedSeconds, 30);
+    expect(
+      completed?.endedAt,
+      session.startedAt.add(const Duration(seconds: 30)),
+    );
+    expect(await sessions.getCompletedPomodoroWorkSessionCount(), 1);
+
+    expect(await sessions.completeTimedSessionAtTarget(session.id), isNull);
+    expect((await sessions.getSessionsForTask(12)), hasLength(1));
+    expect(await sessions.getCompletedPomodoroWorkSessionCount(), 1);
+  });
+
+  test('returns recent sessions newest first and respects the limit', () async {
+    for (final title in ['First', 'Second', 'Third']) {
+      final session = await sessions.startSession(
+        taskId: 20,
+        taskTitle: title,
+        mode: SessionMode.stopwatch,
+      );
+      await sessions.finishSession(session.id);
+      now = now.add(const Duration(seconds: 1));
+    }
+
+    final recentSessions = await sessions.getRecentSessions(limit: 2);
+    expect(recentSessions.map((session) => session.taskTitle), [
+      'Third',
+      'Second',
+    ]);
+    expect(() => sessions.getRecentSessions(limit: 0), throwsArgumentError);
+  });
+
   test(
     'allows one running session, paused sessions, and confirmed discard',
     () async {

@@ -134,7 +134,7 @@ void main() {
           .open();
       addTearDown(database.close);
 
-      expect(await database.getVersion(), 1);
+      expect(await database.getVersion(), 2);
       final tables = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -148,8 +148,18 @@ void main() {
           'notes',
           'task_tags',
           'sessions',
+          'session_settings',
         ]),
       );
+      expect(await database.query('session_settings'), [
+        {
+          'id': 1,
+          'work_duration_seconds': 1500,
+          'short_break_duration_seconds': 300,
+          'long_break_duration_seconds': 900,
+          'long_break_interval': 4,
+        },
+      ]);
 
       final statuses = await database.query(
         'task_statuses',
@@ -244,7 +254,7 @@ void main() {
 
       final upgradedDatabase = await localDatabase.open();
       try {
-        expect(await upgradedDatabase.getVersion(), 1);
+        expect(await upgradedDatabase.getVersion(), 2);
         expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
         expect(await upgradedDatabase.query('existing_data'), [
           {'value': 'keep me'},
@@ -255,12 +265,14 @@ void main() {
 
       final migrationBackups = (await temporaryDirectory.list().toList())
           .whereType<File>()
-          .where((file) => file.path.contains('backup-v0-to-v1-'))
+          .where((file) => file.path.contains('.backup-v'))
           .toList();
-      expect(migrationBackups, hasLength(1));
+      expect(migrationBackups, hasLength(2));
 
       final backupDatabase = await databaseFactoryFfi.openDatabase(
-        migrationBackups.single.path,
+        migrationBackups
+            .singleWhere((file) => file.path.contains('backup-v0-to-v1-'))
+            .path,
       );
       try {
         expect(await backupDatabase.getVersion(), 0);
@@ -275,6 +287,131 @@ void main() {
         );
       } finally {
         await backupDatabase.close();
+      }
+    },
+  );
+
+  test(
+    'adds timer settings to version-one data without losing session history',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_timer_settings_migration_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      var database = await localDatabase.open();
+      final taskId = await _insertTask(database, 'Existing task');
+      await database.insert('sessions', {
+        'task_id': taskId,
+        'task_title': 'Existing task',
+        'mode': 'pomodoro_work',
+        'target_seconds': 1500,
+        'status': 'completed',
+        'started_at': '2026-12-14T09:00:00Z',
+        'ended_at': '2026-12-14T09:25:00Z',
+        'elapsed_seconds': 1500,
+      });
+      await database.execute('DROP TABLE session_settings');
+      await database.execute('PRAGMA user_version = 1');
+      await database.close();
+
+      database = await localDatabase.open();
+      try {
+        expect(await database.getVersion(), 2);
+        expect(
+          (await database.query('tasks', columns: ['title'])).single['title'],
+          'Existing task',
+        );
+        expect(
+          (await database.query(
+            'sessions',
+            columns: ['elapsed_seconds'],
+          )).single['elapsed_seconds'],
+          1500,
+        );
+        expect((await database.query('session_settings')).single, {
+          'id': 1,
+          'work_duration_seconds': 1500,
+          'short_break_duration_seconds': 300,
+          'long_break_duration_seconds': 900,
+          'long_break_interval': 4,
+        });
+      } finally {
+        await database.close();
+      }
+    },
+  );
+
+  test(
+    'restores version-one backups and JSON exports with timer defaults',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_legacy_session_settings_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      var database = await localDatabase.open();
+      await _insertTask(database, 'Version-one task');
+      final databasePath = database.path;
+      await database.execute('DROP TABLE session_settings');
+      await database.execute('PRAGMA user_version = 1');
+      await database.close();
+
+      final backupPath = p.join(temporaryDirectory.path, 'version-one.sqlite');
+      await File(databasePath).copy(backupPath);
+      database = await localDatabase.open();
+      try {
+        await localDatabase.restoreBackup(backupPath, database: database);
+        expect(
+          (await database.query('tasks', columns: ['title'])).single['title'],
+          'Version-one task',
+        );
+        expect((await database.query('session_settings')).single, {
+          'id': 1,
+          'work_duration_seconds': 1500,
+          'short_break_duration_seconds': 300,
+          'long_break_duration_seconds': 900,
+          'long_break_interval': 4,
+        });
+
+        const schemaOneTables = [
+          'task_statuses',
+          'projects',
+          'tags',
+          'tasks',
+          'notes',
+          'task_tags',
+          'sessions',
+        ];
+        final tables = <String, Object?>{
+          for (final table in schemaOneTables)
+            table: await database.query(table),
+        };
+        final jsonPath = p.join(temporaryDirectory.path, 'version-one.json');
+        await File(jsonPath).writeAsString(
+          jsonEncode({
+            'format': 'do_right_now_database',
+            'schemaVersion': 1,
+            'tables': tables,
+          }),
+        );
+
+        await localDatabase.importJson(jsonPath, database: database);
+        expect(
+          (await database.query('tasks', columns: ['title'])).single['title'],
+          'Version-one task',
+        );
+        expect((await database.query('session_settings')).single, {
+          'id': 1,
+          'work_duration_seconds': 1500,
+          'short_break_duration_seconds': 300,
+          'long_break_duration_seconds': 900,
+          'long_break_interval': 4,
+        });
+      } finally {
+        await database.close();
       }
     },
   );

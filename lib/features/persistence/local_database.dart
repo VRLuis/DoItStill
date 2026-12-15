@@ -74,8 +74,24 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 1;
+  static const int _schemaVersion = 2;
   static const String _jsonFormat = 'do_right_now_database';
+  static const Map<String, Object?> _defaultSessionSettingsRow = {
+    'id': 1,
+    'work_duration_seconds': 25 * 60,
+    'short_break_duration_seconds': 5 * 60,
+    'long_break_duration_seconds': 15 * 60,
+    'long_break_interval': 4,
+  };
+  static const List<String> _schemaOneTables = [
+    'task_statuses',
+    'projects',
+    'tags',
+    'tasks',
+    'notes',
+    'task_tags',
+    'sessions',
+  ];
   static const List<String> _tableOrder = [
     'task_statuses',
     'projects',
@@ -84,6 +100,7 @@ class LocalDatabase {
     'notes',
     'task_tags',
     'sessions',
+    'session_settings',
   ];
 
   final Directory? _supportDirectory;
@@ -320,7 +337,10 @@ class LocalDatabase {
     return preservedPath;
   }
 
-  Future<void> _validateDatabaseFile(String path) async {
+  Future<int> _validateDatabaseFile(
+    String path, {
+    bool allowOlderSchema = false,
+  }) async {
     final file = File(path);
     if (!await file.exists()) {
       throw FileSystemException('Database file does not exist.', path);
@@ -331,11 +351,15 @@ class LocalDatabase {
       if (integrity.isEmpty || integrity.any((row) => row[0] != 'ok')) {
         throw const FormatException('The database failed its integrity check.');
       }
-      if (database.userVersion != _schemaVersion) {
+      final version = database.userVersion;
+      if (version < 1 ||
+          version > _schemaVersion ||
+          (!allowOlderSchema && version != _schemaVersion)) {
         throw FormatException(
-          'Expected schema version $_schemaVersion, found ${database.userVersion}.',
+          'Expected schema version $_schemaVersion, found $version.',
         );
       }
+      return version;
     } finally {
       database.close();
     }
@@ -348,10 +372,17 @@ class LocalDatabase {
     if (!await File(backupPath).exists()) {
       throw FileSystemException('Backup file does not exist.', backupPath);
     }
-    await _validateDatabaseFile(backupPath);
+    final schemaVersion = await _validateDatabaseFile(
+      backupPath,
+      allowOlderSchema: true,
+    );
     final source = sqlite.sqlite3.open(backupPath);
     try {
-      return _readTablesFromSqlite(source);
+      final tables = _readTablesFromSqlite(
+        source,
+        tableNames: schemaVersion == 1 ? _schemaOneTables : _tableOrder,
+      );
+      return _addMissingSchemaTables(tables, schemaVersion);
     } finally {
       source.close();
     }
@@ -371,9 +402,10 @@ class LocalDatabase {
   }
 
   Map<String, List<Map<String, Object?>>> _readTablesFromSqlite(
-    sqlite.Database database,
-  ) => {
-    for (final table in _tableOrder)
+    sqlite.Database database, {
+    Iterable<String> tableNames = _tableOrder,
+  }) => {
+    for (final table in tableNames)
       table: _readTableFromSqlite(database, table),
   };
 
@@ -397,24 +429,45 @@ class LocalDatabase {
   ) async {
     final source = File(_normalizedPath(sourcePath));
     final decoded = jsonDecode(await source.readAsString());
-    if (decoded is! Map<String, dynamic> ||
-        decoded['format'] != _jsonFormat ||
-        decoded['schemaVersion'] != _schemaVersion) {
+    if (decoded is! Map<String, dynamic> || decoded['format'] != _jsonFormat) {
       throw const FormatException('Unsupported data export format or version.');
     }
+    final schemaVersion = decoded['schemaVersion'];
+    if (schemaVersion is! int ||
+        schemaVersion < 1 ||
+        schemaVersion > _schemaVersion) {
+      throw const FormatException('Unsupported data export format or version.');
+    }
+    final expectedTables = schemaVersion == 1 ? _schemaOneTables : _tableOrder;
 
     final rawTables = decoded['tables'];
     if (rawTables is! Map<String, dynamic> ||
-        rawTables.keys.toSet().difference(_tableOrder.toSet()).isNotEmpty ||
-        _tableOrder.any((table) => !rawTables.containsKey(table))) {
+        rawTables.keys.toSet().difference(expectedTables.toSet()).isNotEmpty ||
+        expectedTables.any((table) => !rawTables.containsKey(table))) {
       throw const FormatException(
         'The data export does not contain all tables.',
       );
     }
 
-    return {
-      for (final table in _tableOrder)
+    final tables = {
+      for (final table in expectedTables)
         table: _decodeTableRows(rawTables[table], table),
+    };
+    return _addMissingSchemaTables(tables, schemaVersion);
+  }
+
+  Map<String, List<Map<String, Object?>>> _addMissingSchemaTables(
+    Map<String, List<Map<String, Object?>>> tables,
+    int schemaVersion,
+  ) {
+    if (schemaVersion >= 2) {
+      return tables;
+    }
+    return {
+      ...tables,
+      'session_settings': [
+        Map<String, Object?>.from(_defaultSessionSettingsRow),
+      ],
     };
   }
 
@@ -635,6 +688,8 @@ class LocalDatabase {
     switch (oldVersion) {
       case 0:
         await _createSchemaV1(database);
+      case 1:
+        await _createSchemaV2(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -730,6 +785,19 @@ class LocalDatabase {
       'sort_order': 1,
     });
     await database.insert('task_statuses', {'name': 'Done', 'sort_order': 2});
+  }
+
+  Future<void> _createSchemaV2(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE session_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        work_duration_seconds INTEGER NOT NULL CHECK (work_duration_seconds > 0),
+        short_break_duration_seconds INTEGER NOT NULL CHECK (short_break_duration_seconds > 0),
+        long_break_duration_seconds INTEGER NOT NULL CHECK (long_break_duration_seconds > 0),
+        long_break_interval INTEGER NOT NULL CHECK (long_break_interval > 0)
+      )
+    ''');
+    await database.insert('session_settings', {..._defaultSessionSettingsRow});
   }
 
   static DatabaseFactory _createDesktopDatabaseFactory() {

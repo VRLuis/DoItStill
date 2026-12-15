@@ -4,11 +4,15 @@ import 'package:flutter/material.dart';
 
 import '../../app/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
+import '../sessions/session_coordinator.dart';
 import '../sessions/session_repository.dart';
+import '../sessions/session_settings_repository.dart';
 import 'markdown_note_editor.dart';
 import 'task_repository.dart';
 
 enum _TaskListFilter { all, today, upcoming, highPriority }
+
+enum TaskWorkspaceSection { today, inbox, highPriority, projects }
 
 enum _CompactWorkspacePane { tasks, details }
 
@@ -17,12 +21,14 @@ enum _TaskEditorAction { archive, delete }
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
     required this.taskRepository,
-    required this.sessionRepository,
+    required this.sessionCoordinator,
+    this.section = TaskWorkspaceSection.inbox,
     super.key,
   });
 
   final TaskStore taskRepository;
-  final SessionStore sessionRepository;
+  final SessionCoordinator sessionCoordinator;
+  final TaskWorkspaceSection section;
 
   @override
   State<TaskWorkspace> createState() => _TaskWorkspaceState();
@@ -35,11 +41,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   final _projectController = TextEditingController();
   final _tagsController = TextEditingController();
   final _countdownSecondsController = TextEditingController(text: '1500');
+  final _workDurationMinutesController = TextEditingController(text: '25');
+  final _shortBreakMinutesController = TextEditingController(text: '5');
+  final _longBreakMinutesController = TextEditingController(text: '15');
+  final _longBreakIntervalController = TextEditingController(text: '4');
   final _taskListScrollController = ScrollController();
   List<TaskRecord> _tasks = [];
   List<TaskStatus> _statuses = [];
   List<SessionRecord> _sessionHistory = [];
+  List<SessionRecord> _recentSessions = [];
   SessionRecord? _activeSession;
+  SessionMode? _recommendedNextMode;
+  SessionCompletion? _pendingStartupCompletion;
   int? _selectedTaskId;
   _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
@@ -51,6 +64,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   String? _loadError;
   Timer? _displayTicker;
   Timer? _noteSaveTimer;
+  bool _hasReconciledOnLaunch = false;
+  bool _isCheckingSessionExpiry = false;
   Future<bool>? _noteSaveInFlight;
   bool _isNoteDirty = false;
   bool _isSavingNote = false;
@@ -67,6 +82,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   List<TaskRecord> get _visibleTasks =>
       _tasks.where(_matchesTaskFilters).toList(growable: false);
+
+  String get _sectionTitle => switch (widget.section) {
+    TaskWorkspaceSection.today => 'Today',
+    TaskWorkspaceSection.inbox => 'Inbox',
+    TaskWorkspaceSection.highPriority => 'High Priority',
+    TaskWorkspaceSection.projects => 'Projects',
+  };
 
   List<String> get _projectNames {
     final names = _tasks
@@ -91,6 +113,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   bool _matchesTaskFilters(TaskRecord task) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
+    final matchesSection = switch (widget.section) {
+      TaskWorkspaceSection.today =>
+        task.dueDate != null &&
+            _dateOnly(task.dueDate!).isAtSameMomentAs(today),
+      TaskWorkspaceSection.inbox => true,
+      TaskWorkspaceSection.highPriority => task.priority == TaskPriority.high,
+      TaskWorkspaceSection.projects => task.projectName != null,
+    };
     final matchesDateFilter = switch (_taskListFilter) {
       _TaskListFilter.all => true,
       _TaskListFilter.today =>
@@ -100,7 +130,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         task.dueDate != null && _dateOnly(task.dueDate!).isAfter(today),
       _TaskListFilter.highPriority => task.priority == TaskPriority.high,
     };
-    return matchesDateFilter &&
+    return matchesSection &&
+        matchesDateFilter &&
         (_projectFilter == null || task.projectName == _projectFilter) &&
         (_tagFilter == null || task.tags.contains(_tagFilter));
   }
@@ -132,6 +163,51 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   @override
+  void didUpdateWidget(covariant TaskWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.section != widget.section) {
+      unawaited(_handleSectionChanged(widget.section));
+    }
+  }
+
+  Future<void> _handleSectionChanged(TaskWorkspaceSection section) async {
+    final noteSaved = await _flushNoteBeforeLeaving();
+    if (!mounted || section != widget.section) {
+      return;
+    }
+    setState(() {
+      _taskListFilter = _TaskListFilter.all;
+      _projectFilter = null;
+      _tagFilter = null;
+      if (noteSaved) {
+        _clearSelectionIfFilteredOut();
+      }
+      if (section != TaskWorkspaceSection.inbox) {
+        _recentSessions = const [];
+      }
+    });
+    if (section == TaskWorkspaceSection.inbox) {
+      await _loadRecentSessions();
+    }
+  }
+
+  Future<void> _loadRecentSessions() async {
+    if (widget.section != TaskWorkspaceSection.inbox) {
+      return;
+    }
+    try {
+      final sessions = await widget.sessionCoordinator.getRecentSessions();
+      if (mounted && widget.section == TaskWorkspaceSection.inbox) {
+        setState(() => _recentSessions = sessions);
+      }
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _displayTicker?.cancel();
     _noteSaveTimer?.cancel();
@@ -143,6 +219,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     _projectController.dispose();
     _tagsController.dispose();
     _countdownSecondsController.dispose();
+    _workDurationMinutesController.dispose();
+    _shortBreakMinutesController.dispose();
+    _longBreakMinutesController.dispose();
+    _longBreakIntervalController.dispose();
     _taskListScrollController.dispose();
     super.dispose();
   }
@@ -154,11 +234,17 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _loadError = null;
     });
     try {
+      if (!_hasReconciledOnLaunch) {
+        _pendingStartupCompletion = await widget.sessionCoordinator
+            .reconcileOnLaunch();
+        _hasReconciledOnLaunch = true;
+      }
+      final pomodoroSettings = await widget.sessionCoordinator.loadSettings();
       final tasks = await widget.taskRepository.getTasks(
         includeArchived: _includeArchived,
       );
       final statuses = await widget.taskRepository.getStatuses();
-      final activeSession = await widget.sessionRepository.getActiveSession();
+      final activeSession = await widget.sessionCoordinator.getActiveSession();
       final selectedTaskId =
           tasks.any(
             (task) => task.id == _selectedTaskId && _matchesTaskFilters(task),
@@ -170,7 +256,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           : tasks.firstWhere((task) => task.id == selectedTaskId);
       final sessionHistory = selectedTask == null
           ? const <SessionRecord>[]
-          : await widget.sessionRepository.getSessionsForTask(selectedTask.id);
+          : await widget.sessionCoordinator.getSessionsForTask(selectedTask.id);
       if (!mounted) {
         return;
       }
@@ -182,6 +268,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _sessionHistory = sessionHistory;
         _isLoading = false;
         _loadError = null;
+        _syncPomodoroSettingControllers(pomodoroSettings);
         if (syncEditor) {
           _titleController.text = selectedTask?.title ?? '';
           if (!_isNoteDirty || selectedTask?.id != previousSelectedTaskId) {
@@ -202,6 +289,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         }
       });
       _updateDisplayTicker(activeSession);
+      if (widget.section == TaskWorkspaceSection.inbox) {
+        unawaited(_loadRecentSessions());
+      }
+      final startupCompletion = _pendingStartupCompletion;
+      if (startupCompletion != null) {
+        _pendingStartupCompletion = null;
+        _applyCompletion(startupCompletion, recovered: true);
+      }
     } on PersistenceException catch (error) {
       if (!mounted) {
         return;
@@ -373,15 +468,71 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   void _updateDisplayTicker(SessionRecord? session) {
     if (session?.status == SessionStatus.running) {
-      _displayTicker ??= Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) {
-          setState(() {});
-        }
-      });
+      _displayTicker ??= Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => unawaited(_refreshSessionTimer()),
+      );
       return;
     }
     _displayTicker?.cancel();
     _displayTicker = null;
+  }
+
+  Future<void> _refreshSessionTimer() async {
+    if (_isCheckingSessionExpiry) {
+      return;
+    }
+    _isCheckingSessionExpiry = true;
+    try {
+      final completion = await widget.sessionCoordinator.checkForCompletion();
+      if (completion != null) {
+        await _load();
+        _applyCompletion(completion);
+      } else if (mounted) {
+        setState(() {});
+      }
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    } finally {
+      _isCheckingSessionExpiry = false;
+    }
+  }
+
+  void _applyCompletion(
+    SessionCompletion completion, {
+    bool recovered = false,
+  }) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _activeSession = null;
+      _recommendedNextMode = completion.recommendedNextMode;
+      if (completion.recommendedNextMode != null) {
+        _selectedSessionMode = completion.recommendedNextMode!;
+      }
+    });
+    final message = recovered
+        ? 'A session completed while you were away.'
+        : '${_sessionModeLabel(completion.session.mode)} completed.';
+    final nextMode = completion.recommendedNextMode;
+    _showMessage(
+      nextMode == null
+          ? message
+          : '$message Next: ${_sessionModeLabel(nextMode)}. Start it when ready.',
+    );
+  }
+
+  void _syncPomodoroSettingControllers(PomodoroSettings settings) {
+    _workDurationMinutesController.text = (settings.workDurationSeconds ~/ 60)
+        .toString();
+    _shortBreakMinutesController.text =
+        (settings.shortBreakDurationSeconds ~/ 60).toString();
+    _longBreakMinutesController.text = (settings.longBreakDurationSeconds ~/ 60)
+        .toString();
+    _longBreakIntervalController.text = settings.longBreakInterval.toString();
   }
 
   Future<void> _createTask() async {
@@ -430,7 +581,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _tagsController.text = task.tags.join(', ');
     });
     try {
-      final history = await widget.sessionRepository.getSessionsForTask(
+      final history = await widget.sessionCoordinator.getSessionsForTask(
         task.id,
       );
       if (mounted && _selectedTaskId == task.id) {
@@ -509,23 +660,77 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       }
     }
 
-    final targetSeconds = _selectedSessionMode == SessionMode.stopwatch
-        ? null
-        : int.tryParse(_countdownSecondsController.text.trim());
-    if (_selectedSessionMode != SessionMode.stopwatch &&
+    final targetSeconds = _selectedSessionMode == SessionMode.countdown
+        ? int.tryParse(_countdownSecondsController.text.trim())
+        : null;
+    if (_selectedSessionMode == SessionMode.countdown &&
         (targetSeconds == null || targetSeconds <= 0)) {
       _showMessage('Enter a positive duration in seconds.');
       return;
     }
 
     await _runWrite(() async {
-      await widget.sessionRepository.startSession(
+      await widget.sessionCoordinator.startSession(
         taskId: task.id,
         taskTitle: task.title,
         mode: _selectedSessionMode,
         targetSeconds: targetSeconds,
       );
+      _recommendedNextMode = null;
     });
+  }
+
+  Future<void> _pauseSession(int sessionId) async {
+    SessionCompletion? completion;
+    await _runWrite(() async {
+      completion = await widget.sessionCoordinator.pauseSession(sessionId);
+    });
+    if (completion != null) {
+      _applyCompletion(completion!);
+    }
+  }
+
+  Future<void> _savePomodoroSettings() async {
+    final workMinutes = int.tryParse(
+      _workDurationMinutesController.text.trim(),
+    );
+    final shortBreakMinutes = int.tryParse(
+      _shortBreakMinutesController.text.trim(),
+    );
+    final longBreakMinutes = int.tryParse(
+      _longBreakMinutesController.text.trim(),
+    );
+    final longBreakInterval = int.tryParse(
+      _longBreakIntervalController.text.trim(),
+    );
+    if (workMinutes == null ||
+        shortBreakMinutes == null ||
+        longBreakMinutes == null ||
+        longBreakInterval == null ||
+        workMinutes <= 0 ||
+        shortBreakMinutes <= 0 ||
+        longBreakMinutes <= 0 ||
+        longBreakInterval <= 0) {
+      _showMessage('Enter positive whole minutes and a positive cycle length.');
+      return;
+    }
+
+    final settings = PomodoroSettings(
+      workDurationSeconds: workMinutes * 60,
+      shortBreakDurationSeconds: shortBreakMinutes * 60,
+      longBreakDurationSeconds: longBreakMinutes * 60,
+      longBreakInterval: longBreakInterval,
+    );
+    try {
+      await widget.sessionCoordinator.saveSettings(settings);
+      if (mounted) {
+        _showMessage('Pomodoro settings saved.');
+      }
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    }
   }
 
   Future<void> _discardSession(SessionRecord session) async {
@@ -550,7 +755,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     );
     if (confirmed == true) {
       await _runWrite(
-        () => widget.sessionRepository.discardSession(session.id),
+        () => widget.sessionCoordinator.discardSession(session.id),
       );
     }
   }
@@ -723,6 +928,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   Widget _buildTaskList() {
     final visibleTasks = _visibleTasks;
     final colorScheme = Theme.of(context).colorScheme;
+    final emptyTaskItemCount = visibleTasks.isEmpty ? 1 : 0;
+    final recentSessionItemCount = widget.section == TaskWorkspaceSection.inbox
+        ? _recentSessions.isEmpty
+              ? 2
+              : _recentSessions.length + 1
+        : 0;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -735,7 +946,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Tasks',
+                      _sectionTitle,
                       style: Theme.of(context).textTheme.titleLarge
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
@@ -855,21 +1066,54 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
               ),
             ),
           )
-        else if (_tasks.isEmpty)
-          const Expanded(
-            child: Center(child: Text('No tasks yet. Create one to begin.')),
-          )
-        else if (visibleTasks.isEmpty)
-          const Expanded(
-            child: Center(child: Text('No tasks match these filters.')),
-          )
         else
           Expanded(
             child: ListView.builder(
               controller: _taskListScrollController,
-              itemCount: visibleTasks.length,
+              itemCount:
+                  emptyTaskItemCount +
+                  visibleTasks.length +
+                  recentSessionItemCount,
               itemBuilder: (context, index) {
-                final task = visibleTasks[index];
+                if (emptyTaskItemCount > 0 && index == 0) {
+                  return Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Center(
+                      child: Text(
+                        _tasks.isEmpty
+                            ? 'No tasks yet. Create one to begin.'
+                            : 'No tasks match these filters.',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  );
+                }
+
+                final taskIndex = index - emptyTaskItemCount;
+                if (taskIndex >= visibleTasks.length) {
+                  final recentSessionIndex = taskIndex - visibleTasks.length;
+                  if (recentSessionIndex == 0) {
+                    return Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
+                      child: Text(
+                        'Recent sessions',
+                        style: Theme.of(context).textTheme.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    );
+                  }
+                  if (_recentSessions.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.fromLTRB(20, 4, 12, 12),
+                      child: Text('No recent sessions yet.'),
+                    );
+                  }
+                  return _buildRecentSessionTile(
+                    _recentSessions[recentSessionIndex - 1],
+                  );
+                }
+
+                final task = visibleTasks[taskIndex];
                 final isSelected = task.id == _selectedTaskId;
                 final subtitle = [task.statusName, task.priority.label];
                 if (task.dueDate != null) {
@@ -1034,6 +1278,25 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       ],
     );
   }
+
+  Widget _buildRecentSessionTile(SessionRecord session) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+    child: ListTile(
+      dense: true,
+      leading: const Icon(Icons.timer_outlined),
+      title: Text(
+        session.taskTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      subtitle: Text(
+        '${_sessionModeLabel(session.mode)} · ${session.status.name} · '
+        '${_formatDuration(session.elapsedAt(DateTime.now()))}',
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      tileColor: Theme.of(context).colorScheme.surfaceContainerLow,
+    ),
+  );
 
   Widget _buildTaskDetails() {
     final task = _selectedTask;
@@ -1356,7 +1619,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                   ? TextButton(
                       onPressed: () => _runWrite(
                         () =>
-                            widget.sessionRepository.resumeSession(session.id),
+                            widget.sessionCoordinator.resumeSession(session.id),
                       ),
                       child: const Text('Resume'),
                     )
@@ -1407,7 +1670,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ),
           if (activeSession != null) ...[
             const SizedBox(height: 12),
-            Text('Session for ${activeSession.taskTitle}'),
+            Text(
+              'Session for ${activeSession.taskTitle} · '
+              '${_sessionModeLabel(activeSession.mode)}',
+            ),
             const SizedBox(height: 4),
             Text(
               remainingSeconds == null
@@ -1427,27 +1693,29 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
               children: [
                 if (activeSession.status == SessionStatus.running)
                   OutlinedButton.icon(
-                    onPressed: () => _runWrite(
-                      () => widget.sessionRepository.pauseSession(
-                        activeSession.id,
-                      ),
-                    ),
+                    onPressed: () => _pauseSession(activeSession.id),
                     icon: const Icon(Icons.pause_rounded),
                     label: const Text('Pause'),
                   )
                 else
                   OutlinedButton.icon(
                     onPressed: () => _runWrite(
-                      () => widget.sessionRepository.resumeSession(
+                      () => widget.sessionCoordinator.resumeSession(
                         activeSession.id,
                       ),
                     ),
                     icon: const Icon(Icons.play_arrow_rounded),
                     label: const Text('Resume'),
                   ),
+                if (activeSession.status == SessionStatus.paused &&
+                    activeSession.taskId != selectedTask.id)
+                  FilledButton.tonal(
+                    onPressed: () => _startSession(selectedTask),
+                    child: const Text('Start for this task'),
+                  ),
                 FilledButton.tonal(
                   onPressed: () => _runWrite(
-                    () => widget.sessionRepository.finishSession(
+                    () => widget.sessionCoordinator.finishSession(
                       activeSession.id,
                     ),
                   ),
@@ -1462,7 +1730,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ] else ...[
             const SizedBox(height: 6),
             Text(
-              'Choose a mode and give this task your full attention.',
+              _recommendedNextMode == null
+                  ? 'Choose a mode and give this task your full attention.'
+                  : 'Recommended next: '
+                        '${_sessionModeLabel(_recommendedNextMode!)}. '
+                        'Start when you are ready.',
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
@@ -1476,6 +1748,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                   key: const Key('session-mode-dropdown'),
                   value: _selectedSessionMode,
                   items: const [
+                    DropdownMenuItem(
+                      value: SessionMode.pomodoroWork,
+                      child: Text('Pomodoro work'),
+                    ),
+                    DropdownMenuItem(
+                      value: SessionMode.shortBreak,
+                      child: Text('Short break'),
+                    ),
+                    DropdownMenuItem(
+                      value: SessionMode.longBreak,
+                      child: Text('Long break'),
+                    ),
                     DropdownMenuItem(
                       value: SessionMode.stopwatch,
                       child: Text('Stopwatch'),
@@ -1509,11 +1793,73 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                 ),
               ],
             ),
+            const SizedBox(height: 4),
+            Material(
+              color: colorScheme.surfaceContainerLow,
+              child: _buildPomodoroSettings(),
+            ),
           ],
         ],
       ),
     );
   }
+
+  Widget _buildPomodoroSettings() => ExpansionTile(
+    key: const Key('pomodoro-settings-expansion'),
+    title: const Text('Pomodoro settings'),
+    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+    children: [
+      Wrap(
+        spacing: 12,
+        runSpacing: 8,
+        children: [
+          _pomodoroSettingField(
+            key: const Key('pomodoro-work-minutes'),
+            label: 'Work (minutes)',
+            controller: _workDurationMinutesController,
+          ),
+          _pomodoroSettingField(
+            key: const Key('pomodoro-short-break-minutes'),
+            label: 'Short break (minutes)',
+            controller: _shortBreakMinutesController,
+          ),
+          _pomodoroSettingField(
+            key: const Key('pomodoro-long-break-minutes'),
+            label: 'Long break (minutes)',
+            controller: _longBreakMinutesController,
+          ),
+          _pomodoroSettingField(
+            key: const Key('pomodoro-long-break-interval'),
+            label: 'Long break after',
+            controller: _longBreakIntervalController,
+          ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      Align(
+        alignment: Alignment.centerRight,
+        child: FilledButton.tonal(
+          key: const Key('save-pomodoro-settings'),
+          onPressed: _savePomodoroSettings,
+          child: const Text('Save Pomodoro settings'),
+        ),
+      ),
+    ],
+  );
+
+  Widget _pomodoroSettingField({
+    required Key key,
+    required String label,
+    required TextEditingController controller,
+  }) => SizedBox(
+    width: 150,
+    child: TextField(
+      key: key,
+      controller: controller,
+      keyboardType: TextInputType.number,
+      decoration: InputDecoration(labelText: label),
+    ),
+  );
 
   Widget _buildSectionHeading(String title, IconData icon) => Padding(
     padding: const EdgeInsets.only(top: 4),
@@ -1555,6 +1901,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         '${minutes.toString().padLeft(2, '0')}:'
         '${remainingSeconds.toString().padLeft(2, '0')}';
   }
+
+  String _sessionModeLabel(SessionMode mode) => switch (mode) {
+    SessionMode.pomodoroWork => 'Pomodoro work',
+    SessionMode.shortBreak => 'Short break',
+    SessionMode.longBreak => 'Long break',
+    SessionMode.stopwatch => 'Stopwatch',
+    SessionMode.countdown => 'Countdown',
+  };
 
   String _formatDuration(int seconds) {
     final hours = seconds ~/ 3600;
