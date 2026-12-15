@@ -9,6 +9,8 @@
 - Create, select, edit, and delete tasks.
 - Associate a note with each task and edit it with basic Markdown formatting: checklists, bold text, and code blocks.
 - Allow assigning a priority, due date, reminder, and tags or project.
+- Interpret task-title shortcuts for due dates (`Today`, `Tomorrow`, or a future
+  day and month), priority (`p1`–`p3`), and project (`#project_name`).
 - Allow organizing tasks by priority and date, and distinguishing tasks due today from upcoming tasks.
 
 ## Acceptance Criteria
@@ -18,6 +20,8 @@
 - The specified basic Markdown content can be entered and reopened without being lost.
 - Tasks can be viewed by priority, date, tags/project, and temporal status (today/upcoming), depending on the filters available in the interface.
 - Changes are preserved after closing and reopening the application.
+- Creating a task with a recognized title shortcut applies it to metadata and
+  removes the shortcut from the saved title; ordinary title words remain.
 
 ## Confirmed Decisions
 

@@ -81,6 +81,92 @@ void main() {
     );
   });
 
+  testWidgets('task title shortcuts set due date, priority, and project', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
+
+    await tester.tap(find.byTooltip('Create task'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Ship release Today p1 #product_launch',
+    );
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    final task = taskRepository.tasks.single;
+    final now = DateTime.now();
+    expect(task.title, 'Ship release');
+    expect(task.dueDate, DateTime(now.year, now.month, now.day));
+    expect(task.priority, TaskPriority.high);
+    expect(task.projectName, 'product launch');
+  });
+
+  testWidgets('highlights detected shortcuts and shows live badges', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: _MemoryTaskStore(),
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
+
+    await tester.tap(find.byTooltip('Create task'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.textContaining('Shortcuts:'), findsNothing);
+    expect(find.text('Today'), findsNothing);
+
+    await tester.enterText(
+      find.byType(TextField).first,
+      'Ship release today p1 #product_launch',
+    );
+    await tester.pump();
+
+    expect(find.text('Today'), findsOneWidget);
+    expect(find.text('High'), findsOneWidget);
+    expect(find.text('product launch'), findsOneWidget);
+    expect(find.byIcon(Icons.calendar_today_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.flag_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.folder_outlined), findsOneWidget);
+
+    final editableText = tester.widget<EditableText>(find.byType(EditableText));
+    final renderedTitle = editableText.controller.buildTextSpan(
+      context: tester.element(find.byType(EditableText)),
+      style: editableText.style,
+      withComposing: false,
+    );
+    final highlightedTokens = renderedTitle.children!
+        .whereType<TextSpan>()
+        .where((span) => span.style?.backgroundColor != null)
+        .map((span) => span.text)
+        .toList();
+    expect(highlightedTokens, containsAll(['today', 'p1', '#product_launch']));
+  });
+
   testWidgets(
     'saves Pomodoro settings and waits for the user to start next phase',
     (tester) async {
@@ -809,6 +895,8 @@ class _MemoryTaskStore implements TaskStore {
     required String title,
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
+    DateTime? dueDate,
+    String? projectName,
   }) async {
     _throwWriteError();
     final status = statuses.firstWhere((item) => item.id == (statusId ?? 1));
@@ -820,6 +908,10 @@ class _MemoryTaskStore implements TaskStore {
       priority: priority,
       note: '',
       isArchived: false,
+      dueDate: dueDate == null
+          ? null
+          : DateTime(dueDate.year, dueDate.month, dueDate.day),
+      projectName: projectName,
     );
     tasks.add(task);
     return task;

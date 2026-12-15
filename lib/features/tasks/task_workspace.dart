@@ -9,6 +9,7 @@ import '../sessions/session_repository.dart';
 import '../sessions/session_settings_repository.dart';
 import 'markdown_note_editor.dart';
 import 'task_repository.dart';
+import 'task_title_shortcut_parser.dart';
 
 enum _TaskListFilter { all, today, upcoming, highPriority }
 
@@ -538,7 +539,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   Future<void> _createTask() async {
     final title = await showDialog<String>(
       context: context,
-      builder: (context) => const _CreateTaskDialog(),
+      builder: (context) => _CreateTaskDialog(existingProjects: _projectNames),
     );
     if (title == null || !mounted) {
       return;
@@ -546,8 +547,22 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (!await _flushNoteBeforeLeaving()) {
       return;
     }
+    final parsedTitle = const TaskTitleShortcutParser().parse(
+      title,
+      now: DateTime.now(),
+      existingProjects: _projectNames,
+    );
+    if (parsedTitle.title.isEmpty) {
+      _showMessage('Add a task name before the shortcuts.');
+      return;
+    }
     try {
-      final task = await widget.taskRepository.createTask(title: title);
+      final task = await widget.taskRepository.createTask(
+        title: parsedTitle.title,
+        priority: parsedTitle.priority ?? TaskPriority.medium,
+        dueDate: parsedTitle.dueDate,
+        projectName: parsedTitle.projectName,
+      );
       _selectedTaskId = task.id;
       _compactWorkspacePane = _CompactWorkspacePane.details;
       await _load();
@@ -1922,43 +1937,170 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 }
 
 class _CreateTaskDialog extends StatefulWidget {
-  const _CreateTaskDialog();
+  const _CreateTaskDialog({required this.existingProjects});
+
+  final Iterable<String> existingProjects;
 
   @override
   State<_CreateTaskDialog> createState() => _CreateTaskDialogState();
 }
 
 class _CreateTaskDialogState extends State<_CreateTaskDialog> {
-  final _controller = TextEditingController();
+  late final _TaskTitleShortcutController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = _TaskTitleShortcutController(
+      existingProjects: widget.existingProjects,
+    )..addListener(_handleTitleChanged);
+  }
+
+  void _handleTitleChanged() => setState(() {});
 
   @override
   void dispose() {
+    _controller.removeListener(_handleTitleChanged);
     _controller.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Create task'),
-    content: TextField(
-      autofocus: true,
-      controller: _controller,
-      decoration: const InputDecoration(labelText: 'Task title'),
-      onSubmitted: (_) => _create(),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Cancel'),
+  Widget build(BuildContext context) {
+    final parsedTitle = _controller.parsedTitle;
+    return AlertDialog(
+      title: const Text('Create task'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            autofocus: true,
+            controller: _controller,
+            decoration: const InputDecoration(labelText: 'Task title'),
+            onSubmitted: (_) => _create(),
+          ),
+          if (parsedTitle.shortcuts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: parsedTitle.shortcuts
+                  .map((shortcut) => _buildShortcutBadge(context, shortcut))
+                  .toList(),
+            ),
+          ],
+        ],
       ),
-      FilledButton(onPressed: _create, child: const Text('Create')),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _create, child: const Text('Create')),
+      ],
+    );
+  }
+
+  Widget _buildShortcutBadge(BuildContext context, TaskTitleShortcut shortcut) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final icon = switch (shortcut.type) {
+      TaskTitleShortcutType.dueDate => Icons.calendar_today_outlined,
+      TaskTitleShortcutType.priority => Icons.flag_outlined,
+      TaskTitleShortcutType.project => Icons.folder_outlined,
+    };
+
+    return Tooltip(
+      message: shortcut.token,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colorScheme.secondaryContainer,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: colorScheme.onSecondaryContainer),
+              const SizedBox(width: 6),
+              Text(
+                shortcut.badgeLabel,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colorScheme.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   void _create() {
     final title = _controller.text.trim();
     if (title.isNotEmpty) {
       Navigator.pop(context, title);
     }
+  }
+}
+
+class _TaskTitleShortcutController extends TextEditingController {
+  _TaskTitleShortcutController({required Iterable<String> existingProjects})
+    : existingProjects = List.unmodifiable(existingProjects);
+
+  static const _parser = TaskTitleShortcutParser();
+
+  final List<String> existingProjects;
+
+  ParsedTaskTitle get parsedTitle => _parser.parse(
+    text,
+    now: DateTime.now(),
+    existingProjects: existingProjects,
+  );
+
+  @override
+  TextSpan buildTextSpan({
+    required BuildContext context,
+    TextStyle? style,
+    required bool withComposing,
+  }) {
+    final shortcuts = parsedTitle.shortcuts;
+    if (shortcuts.isEmpty ||
+        (withComposing &&
+            value.composing.isValid &&
+            !value.composing.isCollapsed)) {
+      return super.buildTextSpan(
+        context: context,
+        style: style,
+        withComposing: withComposing,
+      );
+    }
+
+    final colorScheme = Theme.of(context).colorScheme;
+    final highlightedStyle = style?.copyWith(
+      backgroundColor: colorScheme.tertiaryContainer,
+      color: colorScheme.onTertiaryContainer,
+      fontWeight: FontWeight.w600,
+    );
+    final spans = <InlineSpan>[];
+    var cursor = 0;
+    for (final shortcut in shortcuts) {
+      if (cursor < shortcut.start) {
+        spans.add(TextSpan(text: text.substring(cursor, shortcut.start)));
+      }
+      spans.add(
+        TextSpan(
+          text: text.substring(shortcut.start, shortcut.end),
+          style: highlightedStyle,
+        ),
+      );
+      cursor = shortcut.end;
+    }
+    if (cursor < text.length) {
+      spans.add(TextSpan(text: text.substring(cursor)));
+    }
+    return TextSpan(style: style, children: spans);
   }
 }
