@@ -42,16 +42,24 @@ than scaffolding empty packages for every feature specification.
   dependency from core features on a specific operating system integration.
 
 Concrete domain models and interfaces will be introduced alongside their
-implementations in Phases 2–5, keeping this boundary stable without prebuilding
-unused infrastructure.
+implementations as features are built, keeping this boundary stable without
+prebuilding unused infrastructure. `TaskStore` and `SessionStore` are now the
+workspace-facing contracts; their current SQLite adapters and in-memory UI test
+stores can evolve independently.
 
 ## Current foundation
 
-`lib/app/` contains the application root and responsive navigation shell.
-`lib/main.dart` only starts the app. The shell currently provides Today, Inbox,
-High Priority, and Projects placeholders; Statistics stays hidden from MVP
-navigation as decided. No database or desktop-integration package is wired in
-until its feature adapter is implemented and validated.
+`lib/main.dart` starts the app; `DoRightNowApp` opens the local database and
+hands task/session store contracts to the responsive shell. `TaskWorkspace`
+supports task creation, selection, title/status/priority edits, reversible
+archiving, confirmed permanent deletion, Markdown source notes, and stopwatch or
+countdown session controls. Repository reads and transactional writes are
+surfaced through safe persistence banners. Session elapsed time is reconstructed
+from persisted timestamps, and task deletion retains session snapshots. The
+current shell still has placeholder navigation filters; due dates, reminders,
+tags/projects, Markdown preview, Pomodoro configuration, automatic countdown
+completion, and closed-app completion notices remain unimplemented. The SQLite
+schema is version 1, and no desktop-integration package is wired in yet.
 
 The Linux application identifier `com.dorightnow.desktop` is a provisional
 development identifier and must be confirmed before release packaging.

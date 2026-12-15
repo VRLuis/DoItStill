@@ -27,4 +27,4 @@
 - Due dates are date-only values in the user's local calendar. One-time reminders use the user's local wall-clock time.
 - A task may have multiple tags and at most one project.
 - **Upcoming** contains tasks due after the current local calendar date; overdue tasks are not included.
-- The MVP provides Markdown source editing and a rendered preview, supporting checklists, bold text, and fenced code blocks.
+- The MVP provides Markdown source editing with live inline rendering for headings, checklists, bold text, and fenced code blocks; syntax markers remain available in the source at reduced opacity.

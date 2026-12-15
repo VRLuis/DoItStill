@@ -1,30 +1,202 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../features/persistence/local_database.dart';
+import '../features/sessions/session_repository.dart';
+import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
 
-class DoRightNowApp extends StatelessWidget {
-  const DoRightNowApp({super.key});
+class DoRightNowApp extends StatefulWidget {
+  const DoRightNowApp({super.key, this.localDatabase});
+
+  final LocalDatabase? localDatabase;
+
+  @override
+  State<DoRightNowApp> createState() => _DoRightNowAppState();
+}
+
+class _DoRightNowAppState extends State<DoRightNowApp> {
+  late final LocalDatabase _localDatabase;
+  Database? _database;
+  TaskRepository? _taskRepository;
+  SessionRepository? _sessionRepository;
+  DatabaseRecoveryRequired? _recoveryRequired;
+  String? _startupErrorMessage;
+  bool _isInitializingPersistence = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _localDatabase = widget.localDatabase ?? LocalDatabase();
+    unawaited(_initializePersistence());
+  }
+
+  Future<void> _initializePersistence() async {
+    try {
+      final database = await _localDatabase.open();
+      if (!mounted) {
+        await database.close();
+        return;
+      }
+      _taskRepository = TaskRepository(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      _sessionRepository = SessionRepository(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      setState(() {
+        _database = database;
+        _recoveryRequired = null;
+        _startupErrorMessage = null;
+        _isInitializingPersistence = false;
+      });
+    } on DatabaseRecoveryRequired catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _recoveryRequired = error;
+        _startupErrorMessage = error.userMessage;
+        _isInitializingPersistence = false;
+      });
+    } on PersistenceException catch (error) {
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _startupErrorMessage = error.userMessage;
+        _isInitializingPersistence = false;
+      });
+    }
+  }
+
+  Future<void> _completeRecovery() async {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isInitializingPersistence = true;
+      _startupErrorMessage = null;
+    });
+    await _initializePersistence();
+  }
+
+  @override
+  void dispose() {
+    final database = _database;
+    if (database != null) {
+      unawaited(database.close());
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const seedColor = Color(0xFF536B9A);
-
     return MaterialApp(
       title: 'DoRightNow',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seedColor),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
       themeMode: ThemeMode.system,
-      home: const MainShell(),
+      home: _isInitializingPersistence
+          ? const Scaffold(body: Center(child: Text('Preparing local data…')))
+          : MainShell(
+              persistenceErrorMessage: _recoveryRequired == null
+                  ? _startupErrorMessage
+                  : null,
+              taskRepository: _taskRepository,
+              sessionRepository: _sessionRepository,
+              localDatabase: _localDatabase,
+              database: _database,
+              recoveryRequired: _recoveryRequired,
+              onRecoveryComplete: _completeRecovery,
+            ),
     );
   }
+}
+
+ThemeData _buildTheme(Brightness brightness) {
+  const seedColor = Color(0xFF397564);
+  final isDark = brightness == Brightness.dark;
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: seedColor,
+    brightness: brightness,
+  );
+  final appSurface = isDark ? const Color(0xFF1B2421) : const Color(0xFFFBFAF7);
+
+  return ThemeData(
+    colorScheme: colorScheme,
+    useMaterial3: true,
+    scaffoldBackgroundColor: isDark
+        ? const Color(0xFF141B19)
+        : const Color(0xFFF3F2ED),
+    appBarTheme: AppBarTheme(
+      backgroundColor: appSurface,
+      foregroundColor: colorScheme.onSurface,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      toolbarHeight: 72,
+      titleTextStyle: TextStyle(
+        color: colorScheme.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: appSurface,
+      indicatorColor: colorScheme.primaryContainer,
+      selectedIconTheme: IconThemeData(color: colorScheme.onPrimaryContainer),
+      unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
+      selectedLabelTextStyle: TextStyle(
+        color: colorScheme.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+      unselectedLabelTextStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: appSurface,
+      indicatorColor: colorScheme.primaryContainer,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+    ),
+    dividerTheme: DividerThemeData(
+      color: colorScheme.outlineVariant,
+      space: 1,
+      thickness: 1,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: isDark
+          ? colorScheme.surfaceContainerLow
+          : const Color(0xFFF8F7F2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: appSurface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+  );
 }
