@@ -5,7 +5,10 @@ import 'package:flutter/material.dart';
 import '../../app/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
 import '../sessions/session_repository.dart';
+import 'markdown_note_preview.dart';
 import 'task_repository.dart';
+
+enum _TaskListFilter { all, today, upcoming, highPriority }
 
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
@@ -24,6 +27,8 @@ class TaskWorkspace extends StatefulWidget {
 class _TaskWorkspaceState extends State<TaskWorkspace> {
   final _titleController = TextEditingController();
   final _noteController = TextEditingController();
+  final _projectController = TextEditingController();
+  final _tagsController = TextEditingController();
   final _countdownSecondsController = TextEditingController(text: '1500');
   final _taskListScrollController = ScrollController();
   List<TaskRecord> _tasks = [];
@@ -33,6 +38,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   int? _selectedTaskId;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
+  _TaskListFilter _taskListFilter = _TaskListFilter.all;
+  String? _projectFilter;
+  String? _tagFilter;
   bool _isLoading = true;
   String? _loadError;
   Timer? _displayTicker;
@@ -44,6 +52,58 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       }
     }
     return null;
+  }
+
+  List<TaskRecord> get _visibleTasks =>
+      _tasks.where(_matchesTaskFilters).toList(growable: false);
+
+  List<String> get _projectNames {
+    final names = _tasks
+        .map((task) => task.projectName)
+        .whereType<String>()
+        .toSet()
+        .toList();
+    names.sort(
+      (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
+    );
+    return names;
+  }
+
+  List<String> get _tagNames {
+    final names = _tasks.expand((task) => task.tags).toSet().toList();
+    names.sort(
+      (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
+    );
+    return names;
+  }
+
+  bool _matchesTaskFilters(TaskRecord task) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final matchesDateFilter = switch (_taskListFilter) {
+      _TaskListFilter.all => true,
+      _TaskListFilter.today =>
+        task.dueDate != null &&
+            _dateOnly(task.dueDate!).isAtSameMomentAs(today),
+      _TaskListFilter.upcoming =>
+        task.dueDate != null && _dateOnly(task.dueDate!).isAfter(today),
+      _TaskListFilter.highPriority => task.priority == TaskPriority.high,
+    };
+    return matchesDateFilter &&
+        (_projectFilter == null || task.projectName == _projectFilter) &&
+        (_tagFilter == null || task.tags.contains(_tagFilter));
+  }
+
+  void _clearSelectionIfFilteredOut() {
+    final selectedTask = _selectedTask;
+    if (selectedTask != null && !_matchesTaskFilters(selectedTask)) {
+      _selectedTaskId = null;
+      _sessionHistory = const [];
+      _titleController.clear();
+      _noteController.clear();
+      _projectController.clear();
+      _tagsController.clear();
+    }
   }
 
   @override
@@ -61,6 +121,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     _displayTicker?.cancel();
     _titleController.dispose();
     _noteController.dispose();
+    _projectController.dispose();
+    _tagsController.dispose();
     _countdownSecondsController.dispose();
     _taskListScrollController.dispose();
     super.dispose();
@@ -77,7 +139,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       );
       final statuses = await widget.taskRepository.getStatuses();
       final activeSession = await widget.sessionRepository.getActiveSession();
-      final selectedTaskId = tasks.any((task) => task.id == _selectedTaskId)
+      final selectedTaskId =
+          tasks.any(
+            (task) => task.id == _selectedTaskId && _matchesTaskFilters(task),
+          )
           ? _selectedTaskId
           : null;
       final selectedTask = selectedTaskId == null
@@ -100,6 +165,16 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         if (syncEditor) {
           _titleController.text = selectedTask?.title ?? '';
           _noteController.text = selectedTask?.note ?? '';
+          _projectController.text = selectedTask?.projectName ?? '';
+          _tagsController.text = selectedTask?.tags.join(', ') ?? '';
+        }
+        if (_projectFilter != null &&
+            !tasks.any((task) => task.projectName == _projectFilter)) {
+          _projectFilter = null;
+        }
+        if (_tagFilter != null &&
+            !tasks.any((task) => task.tags.contains(_tagFilter))) {
+          _tagFilter = null;
         }
       });
       _updateDisplayTicker(activeSession);
@@ -185,6 +260,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _selectedTaskId = task.id;
       _titleController.text = task.title;
       _noteController.text = task.note;
+      _projectController.text = task.projectName ?? '';
+      _tagsController.text = task.tags.join(', ');
     });
     try {
       final history = await widget.sessionRepository.getSessionsForTask(
@@ -317,6 +394,89 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     await _load();
   }
 
+  Future<void> _selectDueDate(TaskRecord task) async {
+    final now = DateTime.now();
+    final dueDate = await showDatePicker(
+      context: context,
+      initialDate: task.dueDate ?? now,
+      firstDate: DateTime(1),
+      lastDate: DateTime(9999, 12, 31),
+    );
+    if (dueDate != null) {
+      await _runWrite(
+        () => widget.taskRepository.updateTask(task.id, dueDate: dueDate),
+      );
+    }
+  }
+
+  Future<void> _selectReminder(TaskRecord task) async {
+    final now = DateTime.now();
+    final existingReminder = task.reminderAt;
+    final reminderDate = await showDatePicker(
+      context: context,
+      initialDate: existingReminder ?? task.dueDate ?? now,
+      firstDate: DateTime(1),
+      lastDate: DateTime(9999, 12, 31),
+    );
+    if (reminderDate == null || !mounted) {
+      return;
+    }
+    final reminderTime = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(existingReminder ?? now),
+    );
+    if (reminderTime == null || !mounted) {
+      return;
+    }
+    await _runWrite(
+      () => widget.taskRepository.updateTask(
+        task.id,
+        reminderAt: DateTime(
+          reminderDate.year,
+          reminderDate.month,
+          reminderDate.day,
+          reminderTime.hour,
+          reminderTime.minute,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveTaskMetadata(TaskRecord task) => _runWrite(
+    () => widget.taskRepository.updateTask(
+      task.id,
+      projectName: _projectController.text.trim().isEmpty
+          ? null
+          : _projectController.text,
+      clearProject: _projectController.text.trim().isEmpty,
+      tags: _tagsController.text.split(','),
+    ),
+  );
+
+  void _setDateFilter(_TaskListFilter? filter) {
+    if (filter == null) {
+      return;
+    }
+    setState(() {
+      _taskListFilter = filter;
+      _clearSelectionIfFilteredOut();
+    });
+  }
+
+  void _setProjectFilter(String? projectName) {
+    setState(() {
+      _projectFilter = projectName;
+      _clearSelectionIfFilteredOut();
+    });
+  }
+
+  void _setTagFilter(String? tagName) {
+    setState(() {
+      _tagFilter = tagName;
+      _clearSelectionIfFilteredOut();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     return LayoutBuilder(
@@ -348,6 +508,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Widget _buildTaskList() {
+    final visibleTasks = _visibleTasks;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -375,6 +536,77 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           value: _includeArchived,
           onChanged: _switchArchivedVisibility,
         ),
+        if (_tasks.isNotEmpty)
+          ExpansionTile(
+            title: const Text('Filters'),
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  children: [
+                    DropdownButton<_TaskListFilter>(
+                      key: const Key('task-date-filter'),
+                      isExpanded: true,
+                      value: _taskListFilter,
+                      items: const [
+                        DropdownMenuItem(
+                          value: _TaskListFilter.all,
+                          child: Text('All tasks'),
+                        ),
+                        DropdownMenuItem(
+                          value: _TaskListFilter.today,
+                          child: Text('Due today'),
+                        ),
+                        DropdownMenuItem(
+                          value: _TaskListFilter.upcoming,
+                          child: Text('Upcoming'),
+                        ),
+                        DropdownMenuItem(
+                          value: _TaskListFilter.highPriority,
+                          child: Text('High priority'),
+                        ),
+                      ],
+                      onChanged: _setDateFilter,
+                    ),
+                    DropdownButton<String?>(
+                      key: const Key('task-project-filter'),
+                      isExpanded: true,
+                      value: _projectFilter,
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('All projects'),
+                        ),
+                        for (final projectName in _projectNames)
+                          DropdownMenuItem<String?>(
+                            value: projectName,
+                            child: Text(projectName),
+                          ),
+                      ],
+                      onChanged: _setProjectFilter,
+                    ),
+                    DropdownButton<String?>(
+                      key: const Key('task-tag-filter'),
+                      isExpanded: true,
+                      value: _tagFilter,
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('All tags'),
+                        ),
+                        for (final tagName in _tagNames)
+                          DropdownMenuItem<String?>(
+                            value: tagName,
+                            child: Text(tagName),
+                          ),
+                      ],
+                      onChanged: _setTagFilter,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         if (_isLoading && _tasks.isEmpty)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else if (_loadError != null)
@@ -401,13 +633,27 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           const Expanded(
             child: Center(child: Text('No tasks yet. Create one to begin.')),
           )
+        else if (visibleTasks.isEmpty)
+          const Expanded(
+            child: Center(child: Text('No tasks match these filters.')),
+          )
         else
           Expanded(
             child: ListView.builder(
               controller: _taskListScrollController,
-              itemCount: _tasks.length,
+              itemCount: visibleTasks.length,
               itemBuilder: (context, index) {
-                final task = _tasks[index];
+                final task = visibleTasks[index];
+                final subtitle = [task.statusName, task.priority.label];
+                if (task.dueDate != null) {
+                  subtitle.add('Due ${_formatDate(task.dueDate!)}');
+                }
+                if (task.projectName != null) {
+                  subtitle.add(task.projectName!);
+                }
+                if (task.tags.isNotEmpty) {
+                  subtitle.add(task.tags.join(', '));
+                }
                 return ListTile(
                   selected: task.id == _selectedTaskId,
                   leading: Icon(
@@ -420,7 +666,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                  subtitle: Text('${task.statusName} · ${task.priority.label}'),
+                  subtitle: Text(subtitle.join(' · ')),
                   onTap: () => _selectTask(task),
                 );
               },
@@ -516,11 +762,89 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ],
         ),
         const SizedBox(height: 16),
+        Text(
+          'Schedule and organization',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            OutlinedButton.icon(
+              key: const Key('task-due-date-button'),
+              onPressed: () => _selectDueDate(task),
+              icon: const Icon(Icons.calendar_today_outlined),
+              label: Text(
+                task.dueDate == null
+                    ? 'Set due date'
+                    : 'Due ${_formatDate(task.dueDate!)}',
+              ),
+            ),
+            if (task.dueDate != null)
+              IconButton(
+                tooltip: 'Clear due date',
+                onPressed: () => _runWrite(
+                  () => widget.taskRepository.updateTask(
+                    task.id,
+                    clearDueDate: true,
+                  ),
+                ),
+                icon: const Icon(Icons.event_busy_outlined),
+              ),
+            OutlinedButton.icon(
+              key: const Key('task-reminder-button'),
+              onPressed: () => _selectReminder(task),
+              icon: const Icon(Icons.notifications_outlined),
+              label: Text(
+                task.reminderAt == null
+                    ? 'Set reminder'
+                    : 'Reminder ${_formatReminder(task.reminderAt!)}',
+              ),
+            ),
+            if (task.reminderAt != null)
+              IconButton(
+                tooltip: 'Clear reminder',
+                onPressed: () => _runWrite(
+                  () => widget.taskRepository.updateTask(
+                    task.id,
+                    clearReminderAt: true,
+                  ),
+                ),
+                icon: const Icon(Icons.notifications_off_outlined),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const Key('task-project-field'),
+          controller: _projectController,
+          decoration: const InputDecoration(labelText: 'Project'),
+        ),
+        TextField(
+          key: const Key('task-tags-field'),
+          controller: _tagsController,
+          decoration: const InputDecoration(
+            labelText: 'Tags',
+            hintText: 'Separate tags with commas',
+          ),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: FilledButton.tonal(
+            key: const Key('save-task-metadata-button'),
+            onPressed: () => _saveTaskMetadata(task),
+            child: const Text('Save metadata'),
+          ),
+        ),
+        const SizedBox(height: 16),
         Text('Notes', style: Theme.of(context).textTheme.titleLarge),
         const SizedBox(height: 8),
         TextField(
           key: const Key('task-note-field'),
           controller: _noteController,
+          onChanged: (_) => setState(() {}),
           minLines: 6,
           maxLines: 12,
           decoration: const InputDecoration(
@@ -539,6 +863,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             child: const Text('Save note'),
           ),
         ),
+        const SizedBox(height: 12),
+        Text('Preview', style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: 8),
+        MarkdownNotePreview(markdown: _noteController.text),
         const Divider(height: 32),
         _buildSessionControls(task),
         const SizedBox(height: 16),
@@ -685,6 +1013,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     () =>
         widget.taskRepository.updateTask(task.id, title: _titleController.text),
   );
+
+  DateTime _dateOnly(DateTime value) =>
+      DateTime(value.year, value.month, value.day);
+
+  String _formatDate(DateTime value) =>
+      '${value.year.toString().padLeft(4, '0')}-'
+      '${value.month.toString().padLeft(2, '0')}-'
+      '${value.day.toString().padLeft(2, '0')}';
+
+  String _formatReminder(DateTime value) =>
+      '${_formatDate(value)} ${value.hour.toString().padLeft(2, '0')}:'
+      '${value.minute.toString().padLeft(2, '0')}';
 
   String _formatClock(int seconds) {
     final hours = seconds ~/ 3600;

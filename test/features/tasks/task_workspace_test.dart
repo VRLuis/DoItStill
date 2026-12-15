@@ -37,7 +37,21 @@ void main() {
 
     await tester.enterText(
       find.byKey(const Key('task-note-field')),
-      '**Release notes**',
+      '- [ ] Review **release**\n- [x] Ship\n\n```dart\nprint(\'done\');\n```',
+    );
+    await tester.pump();
+    expect(find.text('Preview'), findsOneWidget);
+    final checklistRow = find.byKey(
+      const ValueKey('markdown-checklist-item-0'),
+    );
+    expect(checklistRow, findsOneWidget);
+    final checklistText = tester.widget<Text>(
+      find.descendant(of: checklistRow, matching: find.byType(Text)),
+    );
+    expect(checklistText.textSpan!.toPlainText(), 'Review release');
+    expect(
+      tester.widget<SelectableText>(find.byType(SelectableText)).data,
+      "print('done');",
     );
     await tester.scrollUntilVisible(
       find.text('Save note'),
@@ -47,7 +61,10 @@ void main() {
     await tester.tap(find.text('Save note'));
     await tester.pump(const Duration(milliseconds: 500));
     final task = taskRepository.tasks.single;
-    expect(task.note, '**Release notes**');
+    expect(
+      task.note,
+      '- [ ] Review **release**\n- [x] Ship\n\n```dart\nprint(\'done\');\n```',
+    );
 
     await tester.scrollUntilVisible(
       find.text('Start session'),
@@ -166,6 +183,172 @@ void main() {
 
     expect(find.textContaining('private database details'), findsNothing);
   });
+
+  testWidgets('saves project and tag metadata from task details', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Organize task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: _MemorySessionStore(),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Organize task'));
+    await tester.tap(find.text('Organize task'));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-project-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.enterText(
+      find.byKey(const Key('task-project-field')),
+      'Launch',
+    );
+    await tester.enterText(
+      find.byKey(const Key('task-tags-field')),
+      'Work, UI',
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('save-task-metadata-button')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.byKey(const Key('save-task-metadata-button')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final savedTask = taskRepository.tasks.single;
+    expect(savedTask.projectName, 'Launch');
+    expect(savedTask.tags, ['Work', 'UI']);
+    expect(find.byKey(const Key('task-due-date-button')), findsOneWidget);
+    expect(find.byKey(const Key('task-reminder-button')), findsOneWidget);
+  });
+
+  testWidgets('filters tasks by today, upcoming, project, and tag', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.addAll([
+        TaskRecord(
+          id: 1,
+          title: 'Due today',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.high,
+          note: '',
+          isArchived: false,
+          dueDate: today,
+          projectName: 'Project A',
+          tags: const ['Design'],
+        ),
+        TaskRecord(
+          id: 2,
+          title: 'Due upcoming',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+          dueDate: today.add(const Duration(days: 1)),
+          projectName: 'Project B',
+          tags: const ['Release'],
+        ),
+        TaskRecord(
+          id: 3,
+          title: 'Overdue task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.high,
+          note: '',
+          isArchived: false,
+          dueDate: today.subtract(const Duration(days: 1)),
+          projectName: 'Project A',
+          tags: const ['Design'],
+        ),
+      ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: _MemorySessionStore(),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Due upcoming'));
+    await tester.tap(find.text('Filters'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-date-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Due today').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due today'), findsWidgets);
+    expect(find.text('Due upcoming'), findsNothing);
+    expect(find.text('Overdue task'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('task-date-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High priority').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Overdue task'), findsOneWidget);
+    expect(find.text('Due upcoming'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('task-date-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upcoming').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due upcoming'), findsOneWidget);
+    expect(find.text('Due today'), findsNothing);
+    expect(find.text('Overdue task'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('task-date-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All tasks').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-project-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project A').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Overdue task'), findsOneWidget);
+    expect(find.text('Due upcoming'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('task-tag-filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Design').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Due today'), findsOneWidget);
+    expect(find.text('Overdue task'), findsOneWidget);
+    expect(find.text('Due upcoming'), findsNothing);
+  });
 }
 
 Future<void> _pumpUntil(WidgetTester tester, Finder target) async {
@@ -236,6 +419,13 @@ class _MemoryTaskStore implements TaskStore {
     String? title,
     int? statusId,
     TaskPriority? priority,
+    DateTime? dueDate,
+    bool clearDueDate = false,
+    DateTime? reminderAt,
+    bool clearReminderAt = false,
+    String? projectName,
+    bool clearProject = false,
+    List<String>? tags,
   }) async {
     _throwWriteError();
     final taskIndex = tasks.indexWhere((item) => item.id == taskId);
@@ -246,6 +436,15 @@ class _MemoryTaskStore implements TaskStore {
     final status = statuses.firstWhere(
       (item) => item.id == (statusId ?? previous.statusId),
     );
+    final normalizedTags = <String, String>{};
+    if (tags != null) {
+      for (final tag in tags) {
+        final name = tag.trim();
+        if (name.isNotEmpty) {
+          normalizedTags.putIfAbsent(name.toLowerCase(), () => name);
+        }
+      }
+    }
     tasks[taskIndex] = TaskRecord(
       id: previous.id,
       title: title?.trim() ?? previous.title,
@@ -254,7 +453,12 @@ class _MemoryTaskStore implements TaskStore {
       priority: priority ?? previous.priority,
       note: previous.note,
       isArchived: previous.isArchived,
-      dueDate: previous.dueDate,
+      dueDate: clearDueDate ? null : dueDate ?? previous.dueDate,
+      reminderAt: clearReminderAt ? null : reminderAt ?? previous.reminderAt,
+      projectName: clearProject
+          ? null
+          : projectName?.trim() ?? previous.projectName,
+      tags: tags == null ? previous.tags : normalizedTags.values.toList(),
     );
   }
 
@@ -275,6 +479,9 @@ class _MemoryTaskStore implements TaskStore {
       note: markdown,
       isArchived: previous.isArchived,
       dueDate: previous.dueDate,
+      reminderAt: previous.reminderAt,
+      projectName: previous.projectName,
+      tags: previous.tags,
     );
   }
 
@@ -295,6 +502,9 @@ class _MemoryTaskStore implements TaskStore {
       note: task.note,
       isArchived: archived,
       dueDate: task.dueDate,
+      reminderAt: task.reminderAt,
+      projectName: task.projectName,
+      tags: task.tags,
     );
   }
 

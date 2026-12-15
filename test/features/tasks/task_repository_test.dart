@@ -64,6 +64,102 @@ void main() {
     },
   );
 
+  test('persists due dates, reminders, projects, and multiple tags', () async {
+    final task = await tasks.createTask(title: 'Plan release');
+    await tasks.updateTask(
+      task.id,
+      dueDate: DateTime(2026, 12, 20, 18),
+      reminderAt: DateTime(2026, 12, 19, 9, 30),
+      projectName: '  Product launch  ',
+      tags: ['Design', 'Review', 'design', '  '],
+    );
+
+    var updatedTask = (await tasks.getTask(task.id))!;
+    expect(updatedTask.dueDate, DateTime(2026, 12, 20));
+    expect(updatedTask.reminderAt, DateTime(2026, 12, 19, 9, 30));
+    expect(updatedTask.projectName, 'Product launch');
+    expect(updatedTask.tags, ['Design', 'Review']);
+    expect(await database.query('projects'), hasLength(1));
+    expect(await database.query('tags'), hasLength(2));
+
+    await database.close();
+    database = await localDatabase.open();
+    tasks = TaskRepository(localDatabase: localDatabase, database: database);
+    updatedTask = (await tasks.getTask(task.id))!;
+    expect(updatedTask.dueDate, DateTime(2026, 12, 20));
+    expect(updatedTask.reminderAt, DateTime(2026, 12, 19, 9, 30));
+    expect(updatedTask.projectName, 'Product launch');
+    expect(updatedTask.tags, ['Design', 'Review']);
+
+    await tasks.updateTask(
+      task.id,
+      clearDueDate: true,
+      clearReminderAt: true,
+      clearProject: true,
+      tags: const [],
+    );
+    updatedTask = (await tasks.getTask(task.id))!;
+    expect(updatedTask.dueDate, isNull);
+    expect(updatedTask.reminderAt, isNull);
+    expect(updatedTask.projectName, isNull);
+    expect(updatedTask.tags, isEmpty);
+  });
+
+  test('reuses projects and tags without case-sensitive duplicates', () async {
+    final firstTask = await tasks.createTask(title: 'First task');
+    final secondTask = await tasks.createTask(title: 'Second task');
+    await tasks.updateTask(
+      firstTask.id,
+      projectName: 'Planning',
+      tags: ['Important'],
+    );
+    await tasks.updateTask(
+      secondTask.id,
+      projectName: 'planning',
+      tags: ['important'],
+    );
+
+    expect(await database.query('projects'), hasLength(1));
+    expect(await database.query('tags'), hasLength(1));
+    expect((await tasks.getTask(secondTask.id))?.projectName, 'Planning');
+    expect((await tasks.getTask(secondTask.id))?.tags, ['Important']);
+  });
+
+  test('orders tasks by priority and then by due date', () async {
+    final highWithoutDate = await tasks.createTask(
+      title: 'High without date',
+      priority: TaskPriority.high,
+    );
+    final highWithLaterDate = await tasks.createTask(
+      title: 'High with later date',
+      priority: TaskPriority.high,
+    );
+    final highWithEarlierDate = await tasks.createTask(
+      title: 'High with earlier date',
+      priority: TaskPriority.high,
+    );
+    final mediumTask = await tasks.createTask(
+      title: 'Medium task',
+      priority: TaskPriority.medium,
+    );
+    await tasks.updateTask(
+      highWithLaterDate.id,
+      dueDate: DateTime(2026, 12, 21),
+    );
+    await tasks.updateTask(
+      highWithEarlierDate.id,
+      dueDate: DateTime(2026, 12, 20),
+    );
+    await tasks.updateTask(mediumTask.id, dueDate: DateTime(2026, 12, 19));
+
+    expect((await tasks.getTasks()).map((task) => task.title), [
+      'High with earlier date',
+      'High with later date',
+      'High without date',
+      'Medium task',
+    ]);
+  });
+
   test(
     'archives reversibly and permanent deletion removes task and note',
     () async {
