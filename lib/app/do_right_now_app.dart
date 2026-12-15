@@ -96,22 +96,11 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
 
   @override
   Widget build(BuildContext context) {
-    const seedColor = Color(0xFF536B9A);
-
     return MaterialApp(
       title: 'DoRightNow',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: seedColor),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seedColor,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
+      theme: _buildTheme(Brightness.light),
+      darkTheme: _buildTheme(Brightness.dark),
       themeMode: ThemeMode.system,
       home: _isInitializingPersistence
           ? const Scaffold(body: Center(child: Text('Preparing local data…')))
@@ -128,4 +117,86 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
             ),
     );
   }
+}
+
+ThemeData _buildTheme(Brightness brightness) {
+  const seedColor = Color(0xFF397564);
+  final isDark = brightness == Brightness.dark;
+  final colorScheme = ColorScheme.fromSeed(
+    seedColor: seedColor,
+    brightness: brightness,
+  );
+  final appSurface = isDark ? const Color(0xFF1B2421) : const Color(0xFFFBFAF7);
+
+  return ThemeData(
+    colorScheme: colorScheme,
+    useMaterial3: true,
+    scaffoldBackgroundColor: isDark
+        ? const Color(0xFF141B19)
+        : const Color(0xFFF3F2ED),
+    appBarTheme: AppBarTheme(
+      backgroundColor: appSurface,
+      foregroundColor: colorScheme.onSurface,
+      elevation: 0,
+      surfaceTintColor: Colors.transparent,
+      toolbarHeight: 72,
+      titleTextStyle: TextStyle(
+        color: colorScheme.onSurface,
+        fontSize: 20,
+        fontWeight: FontWeight.w700,
+      ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: appSurface,
+      indicatorColor: colorScheme.primaryContainer,
+      selectedIconTheme: IconThemeData(color: colorScheme.onPrimaryContainer),
+      unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
+      selectedLabelTextStyle: TextStyle(
+        color: colorScheme.onSurface,
+        fontWeight: FontWeight.w600,
+      ),
+      unselectedLabelTextStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: appSurface,
+      indicatorColor: colorScheme.primaryContainer,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+    ),
+    dividerTheme: DividerThemeData(
+      color: colorScheme.outlineVariant,
+      space: 1,
+      thickness: 1,
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: isDark
+          ? colorScheme.surfaceContainerLow
+          : const Color(0xFFF8F7F2),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: appSurface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+    ),
+  );
 }

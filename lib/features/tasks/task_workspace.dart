@@ -10,6 +10,8 @@ import 'task_repository.dart';
 
 enum _TaskListFilter { all, today, upcoming, highPriority }
 
+enum _CompactWorkspacePane { tasks, details }
+
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
     required this.taskRepository,
@@ -36,6 +38,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   List<SessionRecord> _sessionHistory = [];
   SessionRecord? _activeSession;
   int? _selectedTaskId;
+  _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
   _TaskListFilter _taskListFilter = _TaskListFilter.all;
@@ -245,6 +248,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     try {
       final task = await widget.taskRepository.createTask(title: title);
       _selectedTaskId = task.id;
+      _compactWorkspacePane = _CompactWorkspacePane.details;
       await _load();
     } on PersistenceException catch (error) {
       if (mounted) {
@@ -258,6 +262,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   Future<void> _selectTask(TaskRecord task) async {
     setState(() {
       _selectedTaskId = task.id;
+      _compactWorkspacePane = _CompactWorkspacePane.details;
       _titleController.text = task.title;
       _noteController.text = task.note;
       _projectController.text = task.projectName ?? '';
@@ -490,9 +495,34 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         if (constraints.maxWidth < 850) {
           return Column(
             children: [
-              taskList,
-              const Divider(height: 1),
-              Expanded(child: details),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                child: SegmentedButton<_CompactWorkspacePane>(
+                  key: const Key('compact-workspace-switcher'),
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment(
+                      value: _CompactWorkspacePane.tasks,
+                      label: Text('Tasks'),
+                      icon: Icon(Icons.checklist_rounded),
+                    ),
+                    ButtonSegment(
+                      value: _CompactWorkspacePane.details,
+                      label: Text('Details'),
+                      icon: Icon(Icons.subject_rounded),
+                    ),
+                  ],
+                  selected: {_compactWorkspacePane},
+                  onSelectionChanged: (selection) {
+                    setState(() => _compactWorkspacePane = selection.first);
+                  },
+                ),
+              ),
+              Expanded(
+                child: _compactWorkspacePane == _CompactWorkspacePane.tasks
+                    ? taskList
+                    : details,
+              ),
             ],
           );
         }
@@ -509,20 +539,33 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   Widget _buildTaskList() {
     final visibleTasks = _visibleTasks;
+    final colorScheme = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 8, 8),
+          padding: const EdgeInsets.fromLTRB(20, 20, 12, 14),
           child: Row(
             children: [
               Expanded(
-                child: Text(
-                  'Tasks',
-                  style: Theme.of(context).textTheme.titleLarge,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Tasks',
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${visibleTasks.length} in view',
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  ],
                 ),
               ),
-              IconButton(
+              IconButton.filledTonal(
                 tooltip: 'Create task',
                 onPressed: _createTask,
                 icon: const Icon(Icons.add),
@@ -644,6 +687,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
               itemCount: visibleTasks.length,
               itemBuilder: (context, index) {
                 final task = visibleTasks[index];
+                final isSelected = task.id == _selectedTaskId;
                 final subtitle = [task.statusName, task.priority.label];
                 if (task.dueDate != null) {
                   subtitle.add('Due ${_formatDate(task.dueDate!)}');
@@ -654,20 +698,85 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                 if (task.tags.isNotEmpty) {
                   subtitle.add(task.tags.join(', '));
                 }
-                return ListTile(
-                  selected: task.id == _selectedTaskId,
-                  leading: Icon(
-                    task.isArchived
-                        ? Icons.archive_outlined
-                        : Icons.check_circle_outline,
+                final priorityColor = switch (task.priority) {
+                  TaskPriority.high => colorScheme.error,
+                  TaskPriority.medium => colorScheme.tertiary,
+                  TaskPriority.low => colorScheme.primary,
+                };
+                return Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
                   ),
-                  title: Text(
-                    task.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Material(
+                    color: isSelected
+                        ? colorScheme.primaryContainer
+                        : colorScheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: BorderSide(
+                        color: isSelected
+                            ? colorScheme.primary.withValues(alpha: 0.4)
+                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => _selectTask(task),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 4,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: priorityColor,
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Icon(
+                              task.isArchived
+                                  ? Icons.archive_outlined
+                                  : Icons.check_circle_outline,
+                              color: isSelected
+                                  ? colorScheme.onPrimaryContainer
+                                  : colorScheme.onSurfaceVariant,
+                              size: 20,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    task.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    subtitle.join(' · '),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  subtitle: Text(subtitle.join(' · ')),
-                  onTap: () => _selectTask(task),
                 );
               },
             ),
@@ -679,7 +788,27 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   Widget _buildTaskDetails() {
     final task = _selectedTask;
     if (task == null) {
-      return const Center(child: Text('Select a task to view its details.'));
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.edit_note_rounded,
+                size: 42,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Select a task to view its details.',
+                style: Theme.of(context).textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
     return ListView(
@@ -689,7 +818,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         TextField(
           key: const Key('task-title-field'),
           controller: _titleController,
-          decoration: const InputDecoration(labelText: 'Task title'),
+          style: Theme.of(context).textTheme.headlineSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
+          decoration: const InputDecoration(
+            labelText: 'Task title',
+            floatingLabelBehavior: FloatingLabelBehavior.always,
+          ),
           textInputAction: TextInputAction.done,
           onSubmitted: (_) => _saveTaskTitle(task),
         ),
@@ -762,9 +896,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ],
         ),
         const SizedBox(height: 16),
-        Text(
+        _buildSectionHeading(
           'Schedule and organization',
-          style: Theme.of(context).textTheme.titleLarge,
+          Icons.event_note_outlined,
         ),
         const SizedBox(height: 8),
         Wrap(
@@ -839,7 +973,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ),
         ),
         const SizedBox(height: 16),
-        Text('Notes', style: Theme.of(context).textTheme.titleLarge),
+        _buildSectionHeading('Notes', Icons.sticky_note_2_outlined),
         const SizedBox(height: 8),
         TextField(
           key: const Key('task-note-field'),
@@ -864,13 +998,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           ),
         ),
         const SizedBox(height: 12),
-        Text('Preview', style: Theme.of(context).textTheme.titleMedium),
+        _buildSectionHeading('Preview', Icons.visibility_outlined),
         const SizedBox(height: 8),
         MarkdownNotePreview(markdown: _noteController.text),
         const Divider(height: 32),
         _buildSessionControls(task),
         const SizedBox(height: 16),
-        Text('Session history', style: Theme.of(context).textTheme.titleMedium),
+        _buildSectionHeading('Session history', Icons.history_rounded),
         if (_sessionHistory.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),
@@ -909,105 +1043,163 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     final remainingSeconds = activeSession?.targetSeconds == null
         ? null
         : (activeSession!.targetSeconds! - elapsedSeconds).clamp(0, 1 << 31);
+    final colorScheme = Theme.of(context).colorScheme;
+    final timerColor = activeSession == null
+        ? colorScheme.surfaceContainerLow
+        : colorScheme.primaryContainer;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Focus session', style: Theme.of(context).textTheme.titleLarge),
-        if (activeSession != null) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Session for ${activeSession.taskTitle} · ${activeSession.status.name}',
-          ),
-          const SizedBox(height: 4),
-          Text(
-            remainingSeconds == null
-                ? _formatClock(elapsedSeconds)
-                : _formatClock(remainingSeconds),
-            key: const Key('session-clock'),
-            style: Theme.of(context).textTheme.headlineMedium,
-          ),
-          Wrap(
-            spacing: 8,
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: timerColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
             children: [
-              if (activeSession.status == SessionStatus.running)
-                OutlinedButton(
-                  onPressed: () => _runWrite(
-                    () =>
-                        widget.sessionRepository.pauseSession(activeSession.id),
+              Icon(Icons.bolt_rounded, color: colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Focus session',
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (activeSession != null)
+                Chip(
+                  visualDensity: VisualDensity.compact,
+                  label: Text(activeSession.status.name),
+                ),
+            ],
+          ),
+          if (activeSession != null) ...[
+            const SizedBox(height: 12),
+            Text('Session for ${activeSession.taskTitle}'),
+            const SizedBox(height: 4),
+            Text(
+              remainingSeconds == null
+                  ? _formatClock(elapsedSeconds)
+                  : _formatClock(remainingSeconds),
+              key: const Key('session-clock'),
+              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+                color: colorScheme.onPrimaryContainer,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.5,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (activeSession.status == SessionStatus.running)
+                  OutlinedButton.icon(
+                    onPressed: () => _runWrite(
+                      () => widget.sessionRepository.pauseSession(
+                        activeSession.id,
+                      ),
+                    ),
+                    icon: const Icon(Icons.pause_rounded),
+                    label: const Text('Pause'),
+                  )
+                else
+                  OutlinedButton.icon(
+                    onPressed: () => _runWrite(
+                      () => widget.sessionRepository.resumeSession(
+                        activeSession.id,
+                      ),
+                    ),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('Resume'),
                   ),
-                  child: const Text('Pause'),
-                )
-              else
-                OutlinedButton(
+                FilledButton.tonal(
                   onPressed: () => _runWrite(
-                    () => widget.sessionRepository.resumeSession(
+                    () => widget.sessionRepository.finishSession(
                       activeSession.id,
                     ),
                   ),
-                  child: const Text('Resume'),
+                  child: const Text('Finish and record'),
                 ),
-              FilledButton.tonal(
-                onPressed: () => _runWrite(
-                  () =>
-                      widget.sessionRepository.finishSession(activeSession.id),
+                TextButton(
+                  onPressed: () => _discardSession(activeSession),
+                  child: const Text('Discard'),
                 ),
-                child: const Text('Finish and record'),
-              ),
-              TextButton(
-                onPressed: () => _discardSession(activeSession),
-                child: const Text('Discard'),
-              ),
-            ],
-          ),
-        ] else ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 16,
-            runSpacing: 8,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              DropdownButton<SessionMode>(
-                key: const Key('session-mode-dropdown'),
-                value: _selectedSessionMode,
-                items: const [
-                  DropdownMenuItem(
-                    value: SessionMode.stopwatch,
-                    child: Text('Stopwatch'),
-                  ),
-                  DropdownMenuItem(
-                    value: SessionMode.countdown,
-                    child: Text('Countdown'),
-                  ),
-                ],
-                onChanged: (mode) {
-                  if (mode != null) {
-                    setState(() => _selectedSessionMode = mode);
-                  }
-                },
-              ),
-              if (_selectedSessionMode == SessionMode.countdown)
-                SizedBox(
-                  width: 140,
-                  child: TextField(
-                    controller: _countdownSecondsController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Duration (seconds)',
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: 6),
+            Text(
+              'Choose a mode and give this task your full attention.',
+              style: Theme.of(context).textTheme.bodyMedium
+                  ?.copyWith(color: colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 16,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                DropdownButton<SessionMode>(
+                  key: const Key('session-mode-dropdown'),
+                  value: _selectedSessionMode,
+                  items: const [
+                    DropdownMenuItem(
+                      value: SessionMode.stopwatch,
+                      child: Text('Stopwatch'),
+                    ),
+                    DropdownMenuItem(
+                      value: SessionMode.countdown,
+                      child: Text('Countdown'),
+                    ),
+                  ],
+                  onChanged: (mode) {
+                    if (mode != null) {
+                      setState(() => _selectedSessionMode = mode);
+                    }
+                  },
+                ),
+                if (_selectedSessionMode == SessionMode.countdown)
+                  SizedBox(
+                    width: 160,
+                    child: TextField(
+                      controller: _countdownSecondsController,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Duration (seconds)',
+                      ),
                     ),
                   ),
+                FilledButton.icon(
+                  onPressed: () => _startSession(selectedTask),
+                  icon: const Icon(Icons.play_arrow_rounded),
+                  label: const Text('Start session'),
                 ),
-              FilledButton.icon(
-                onPressed: () => _startSession(selectedTask),
-                icon: const Icon(Icons.play_arrow),
-                label: const Text('Start session'),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ],
-      ],
+      ),
     );
   }
+
+  Widget _buildSectionHeading(String title, IconData icon) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
+      children: [
+        Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 8),
+        Text(
+          title,
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+      ],
+    ),
+  );
 
   Future<void> _saveTaskTitle(TaskRecord task) => _runWrite(
     () =>

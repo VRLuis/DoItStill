@@ -108,6 +108,46 @@ void main() {
     );
   });
 
+  testWidgets('compact workspace switches between task list and details', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(600, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionRepository: _MemorySessionStore(),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
+
+    expect(find.byKey(const Key('compact-workspace-switcher')), findsOneWidget);
+    expect(find.text('Task details'), findsNothing);
+
+    await tester.tap(find.byTooltip('Create task'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, 'Sketch next sprint');
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    expect(find.text('Sketch next sprint'), findsWidgets);
+
+    await tester.tap(find.text('Tasks').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Sketch next sprint'), findsOneWidget);
+    expect(find.byKey(const Key('task-title-field')), findsNothing);
+
+    await tester.tap(find.text('Details'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+  });
+
   testWidgets('shows a safe banner when a task read fails', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
