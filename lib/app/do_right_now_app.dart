@@ -4,11 +4,13 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/persistence/local_database.dart';
+import '../features/persistence/sqlite_theme_preference_store.dart';
 import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
 import '../features/sessions/session_settings_repository.dart';
 import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
+import 'theme_preference.dart';
 
 class DoRightNowApp extends StatefulWidget {
   const DoRightNowApp({super.key, this.localDatabase});
@@ -24,6 +26,8 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
   Database? _database;
   TaskRepository? _taskRepository;
   SessionCoordinator? _sessionCoordinator;
+  ThemePreferenceStore? _themePreferenceStore;
+  AppThemePreference _themePreference = AppThemePreference.system;
   DatabaseRecoveryRequired? _recoveryRequired;
   String? _startupErrorMessage;
   bool _isInitializingPersistence = true;
@@ -42,6 +46,11 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         await database.close();
         return;
       }
+      final themePreferenceStore = SqliteThemePreferenceStore(
+        localDatabase: _localDatabase,
+        database: database,
+      );
+      final themePreference = await themePreferenceStore.load();
       _taskRepository = TaskRepository(
         localDatabase: _localDatabase,
         database: database,
@@ -60,6 +69,8 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
       );
       setState(() {
         _database = database;
+        _themePreferenceStore = themePreferenceStore;
+        _themePreference = themePreference;
         _recoveryRequired = null;
         _startupErrorMessage = null;
         _isInitializingPersistence = false;
@@ -95,6 +106,28 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
     await _initializePersistence();
   }
 
+  Future<void> _saveThemePreference(AppThemePreference preference) async {
+    final themePreferenceStore = _themePreferenceStore;
+    if (themePreferenceStore == null || preference == _themePreference) {
+      return;
+    }
+    await themePreferenceStore.save(preference);
+    if (mounted) {
+      setState(() => _themePreference = preference);
+    }
+  }
+
+  Future<void> _reloadThemePreference() async {
+    final themePreferenceStore = _themePreferenceStore;
+    if (themePreferenceStore == null) {
+      return;
+    }
+    final themePreference = await themePreferenceStore.load();
+    if (mounted) {
+      setState(() => _themePreference = themePreference);
+    }
+  }
+
   @override
   void dispose() {
     final database = _database;
@@ -111,7 +144,11 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: switch (_themePreference) {
+        AppThemePreference.system => ThemeMode.system,
+        AppThemePreference.light => ThemeMode.light,
+        AppThemePreference.dark => ThemeMode.dark,
+      },
       home: _isInitializingPersistence
           ? const Scaffold(body: Center(child: Text('Preparing local data…')))
           : MainShell(
@@ -124,6 +161,9 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
               database: _database,
               recoveryRequired: _recoveryRequired,
               onRecoveryComplete: _completeRecovery,
+              themePreference: _themePreference,
+              onThemePreferenceChanged: _saveThemePreference,
+              onPreferencesRestored: _reloadThemePreference,
             ),
     );
   }

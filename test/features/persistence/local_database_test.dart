@@ -134,7 +134,7 @@ void main() {
           .open();
       addTearDown(database.close);
 
-      expect(await database.getVersion(), 2);
+      expect(await database.getVersion(), 3);
       final tables = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -149,6 +149,7 @@ void main() {
           'task_tags',
           'sessions',
           'session_settings',
+          'app_settings',
         ]),
       );
       expect(await database.query('session_settings'), [
@@ -159,6 +160,9 @@ void main() {
           'long_break_duration_seconds': 900,
           'long_break_interval': 4,
         },
+      ]);
+      expect(await database.query('app_settings'), [
+        {'id': 1, 'theme_preference': 'system'},
       ]);
 
       final statuses = await database.query(
@@ -254,7 +258,7 @@ void main() {
 
       final upgradedDatabase = await localDatabase.open();
       try {
-        expect(await upgradedDatabase.getVersion(), 2);
+        expect(await upgradedDatabase.getVersion(), 3);
         expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
         expect(await upgradedDatabase.query('existing_data'), [
           {'value': 'keep me'},
@@ -267,7 +271,7 @@ void main() {
           .whereType<File>()
           .where((file) => file.path.contains('.backup-v'))
           .toList();
-      expect(migrationBackups, hasLength(2));
+      expect(migrationBackups, hasLength(3));
 
       final backupDatabase = await databaseFactoryFfi.openDatabase(
         migrationBackups
@@ -313,12 +317,13 @@ void main() {
         'elapsed_seconds': 1500,
       });
       await database.execute('DROP TABLE session_settings');
+      await database.execute('DROP TABLE app_settings');
       await database.execute('PRAGMA user_version = 1');
       await database.close();
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 2);
+        expect(await database.getVersion(), 3);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Existing task',
@@ -337,6 +342,121 @@ void main() {
           'long_break_duration_seconds': 900,
           'long_break_interval': 4,
         });
+        expect((await database.query('app_settings')).single, {
+          'id': 1,
+          'theme_preference': 'system',
+        });
+      } finally {
+        await database.close();
+      }
+    },
+  );
+
+  test(
+    'adds app preferences to version-two data without losing user data',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_theme_migration_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      var database = await localDatabase.open();
+      final taskId = await _insertTask(database, 'Version-two task');
+      await database.insert('sessions', {
+        'task_id': taskId,
+        'task_title': 'Version-two task',
+        'mode': 'stopwatch',
+        'status': 'completed',
+        'started_at': '2026-12-14T09:00:00Z',
+        'ended_at': '2026-12-14T09:10:00Z',
+        'elapsed_seconds': 600,
+      });
+      await database.update('session_settings', {
+        'work_duration_seconds': 40 * 60,
+      }, where: 'id = 1');
+      await database.execute('DROP TABLE app_settings');
+      await database.execute('PRAGMA user_version = 2');
+      await database.close();
+
+      database = await localDatabase.open();
+      try {
+        expect(await database.getVersion(), 3);
+        expect(
+          (await database.query('tasks', columns: ['title'])).single['title'],
+          'Version-two task',
+        );
+        expect(
+          (await database.query(
+            'sessions',
+            columns: ['elapsed_seconds'],
+          )).single['elapsed_seconds'],
+          600,
+        );
+        expect(
+          (await database.query('session_settings'))
+              .single['work_duration_seconds'],
+          40 * 60,
+        );
+        expect((await database.query('app_settings')).single, {
+          'id': 1,
+          'theme_preference': 'system',
+        });
+        expect(
+          (await temporaryDirectory.list().toList()).whereType<File>().where(
+            (file) => file.path.contains('backup-v2-to-v3-'),
+          ),
+          hasLength(1),
+        );
+
+        final versionTwoBackup = (await temporaryDirectory.list().toList())
+            .whereType<File>()
+            .singleWhere((file) => file.path.contains('backup-v2-to-v3-'));
+        await database.update('app_settings', {
+          'theme_preference': 'dark',
+        }, where: 'id = 1');
+        await localDatabase.restoreBackup(
+          versionTwoBackup.path,
+          database: database,
+        );
+        expect(
+          (await database.query('app_settings')).single['theme_preference'],
+          'system',
+        );
+
+        const schemaTwoTables = [
+          'task_statuses',
+          'projects',
+          'tags',
+          'tasks',
+          'notes',
+          'task_tags',
+          'sessions',
+          'session_settings',
+        ];
+        final versionTwoTables = <String, Object?>{
+          for (final table in schemaTwoTables)
+            table: await database.query(table),
+        };
+        await database.update('app_settings', {
+          'theme_preference': 'dark',
+        }, where: 'id = 1');
+        final versionTwoJsonPath = p.join(
+          temporaryDirectory.path,
+          'version-two.json',
+        );
+        await File(versionTwoJsonPath).writeAsString(
+          jsonEncode({
+            'format': 'do_right_now_database',
+            'schemaVersion': 2,
+            'tables': versionTwoTables,
+          }),
+        );
+        await localDatabase.importJson(versionTwoJsonPath, database: database);
+        expect(
+          (await database.query('app_settings')).single['theme_preference'],
+          'system',
+        );
       } finally {
         await database.close();
       }
@@ -356,6 +476,7 @@ void main() {
       await _insertTask(database, 'Version-one task');
       final databasePath = database.path;
       await database.execute('DROP TABLE session_settings');
+      await database.execute('DROP TABLE app_settings');
       await database.execute('PRAGMA user_version = 1');
       await database.close();
 
@@ -374,6 +495,10 @@ void main() {
           'short_break_duration_seconds': 300,
           'long_break_duration_seconds': 900,
           'long_break_interval': 4,
+        });
+        expect((await database.query('app_settings')).single, {
+          'id': 1,
+          'theme_preference': 'system',
         });
 
         const schemaOneTables = [
@@ -409,6 +534,10 @@ void main() {
           'short_break_duration_seconds': 300,
           'long_break_duration_seconds': 900,
           'long_break_interval': 4,
+        });
+        expect((await database.query('app_settings')).single, {
+          'id': 1,
+          'theme_preference': 'system',
         });
       } finally {
         await database.close();
@@ -491,17 +620,27 @@ void main() {
       final database = await localDatabase.open();
       addTearDown(database.close);
       await _insertTask(database, 'Before backup');
+      await database.update('app_settings', {
+        'theme_preference': 'dark',
+      }, where: 'id = 1');
       final backupPath = p.join(temporaryDirectory.path, 'user-backup.sqlite');
 
       await localDatabase.createBackup(database, backupPath);
       expect(await File(backupPath).exists(), isTrue);
 
       await database.update('tasks', {'title': 'Changed after backup'});
+      await database.update('app_settings', {
+        'theme_preference': 'light',
+      }, where: 'id = 1');
       await localDatabase.restoreBackup(backupPath, database: database);
 
       expect(
         (await database.query('tasks', columns: ['title'])).single['title'],
         'Before backup',
+      );
+      expect(
+        (await database.query('app_settings')).single['theme_preference'],
+        'dark',
       );
     },
   );
@@ -518,15 +657,25 @@ void main() {
       final database = await localDatabase.open();
       addTearDown(database.close);
       await _insertTask(database, 'Exported task');
+      await database.update('app_settings', {
+        'theme_preference': 'light',
+      }, where: 'id = 1');
       final exportPath = p.join(temporaryDirectory.path, 'tasks.json');
 
       await localDatabase.exportJson(database, exportPath);
       await database.update('tasks', {'title': 'Changed after export'});
+      await database.update('app_settings', {
+        'theme_preference': 'dark',
+      }, where: 'id = 1');
       await localDatabase.importJson(exportPath, database: database);
 
       expect(
         (await database.query('tasks', columns: ['title'])).single['title'],
         'Exported task',
+      );
+      expect(
+        (await database.query('app_settings')).single['theme_preference'],
+        'light',
       );
 
       final invalidExportPath = p.join(temporaryDirectory.path, 'invalid.json');

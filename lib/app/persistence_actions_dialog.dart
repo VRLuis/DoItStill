@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -10,7 +12,7 @@ Future<void> showPersistenceActionsDialog({
   required Database? database,
   required DatabaseRecoveryRequired? recoveryRequired,
   required Future<void> Function()? onRecoveryComplete,
-  VoidCallback? onDataChanged,
+  FutureOr<void> Function()? onDataChanged,
 }) => showDialog<void>(
   context: context,
   builder: (dialogContext) => PersistenceActionsDialog(
@@ -39,7 +41,7 @@ class PersistenceActionsDialog extends StatefulWidget {
   final Database? database;
   final DatabaseRecoveryRequired? recoveryRequired;
   final Future<void> Function()? onRecoveryComplete;
-  final VoidCallback? onDataChanged;
+  final FutureOr<void> Function()? onDataChanged;
 
   @override
   State<PersistenceActionsDialog> createState() =>
@@ -85,7 +87,7 @@ class _PersistenceActionsDialogState extends State<PersistenceActionsDialog> {
             path,
             database: widget.database,
           );
-          widget.onDataChanged?.call();
+          await widget.onDataChanged?.call();
           break;
         case 'export':
           await widget.localDatabase.exportJson(widget.database!, path);
@@ -95,7 +97,7 @@ class _PersistenceActionsDialogState extends State<PersistenceActionsDialog> {
             path,
             database: widget.database,
           );
-          widget.onDataChanged?.call();
+          await widget.onDataChanged?.call();
           break;
         case 'recoverable':
           await widget.localDatabase.exportRecoverableData(
