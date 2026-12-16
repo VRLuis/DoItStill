@@ -74,7 +74,7 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
   static const String _jsonFormat = 'do_right_now_database';
   static const Map<String, Object?> _defaultSessionSettingsRow = {
     'id': 1,
@@ -82,6 +82,10 @@ class LocalDatabase {
     'short_break_duration_seconds': 5 * 60,
     'long_break_duration_seconds': 15 * 60,
     'long_break_interval': 4,
+  };
+  static const Map<String, Object?> _defaultAppSettingsRow = {
+    'id': 1,
+    'theme_preference': 'system',
   };
   static const List<String> _schemaOneTables = [
     'task_statuses',
@@ -92,16 +96,11 @@ class LocalDatabase {
     'task_tags',
     'sessions',
   ];
-  static const List<String> _tableOrder = [
-    'task_statuses',
-    'projects',
-    'tags',
-    'tasks',
-    'notes',
-    'task_tags',
-    'sessions',
+  static const List<String> _schemaTwoTables = [
+    ..._schemaOneTables,
     'session_settings',
   ];
+  static const List<String> _tableOrder = [..._schemaTwoTables, 'app_settings'];
 
   final Directory? _supportDirectory;
   final DatabaseFactory _databaseFactory;
@@ -380,7 +379,11 @@ class LocalDatabase {
     try {
       final tables = _readTablesFromSqlite(
         source,
-        tableNames: schemaVersion == 1 ? _schemaOneTables : _tableOrder,
+        tableNames: switch (schemaVersion) {
+          1 => _schemaOneTables,
+          2 => _schemaTwoTables,
+          _ => _tableOrder,
+        },
       );
       return _addMissingSchemaTables(tables, schemaVersion);
     } finally {
@@ -438,7 +441,11 @@ class LocalDatabase {
         schemaVersion > _schemaVersion) {
       throw const FormatException('Unsupported data export format or version.');
     }
-    final expectedTables = schemaVersion == 1 ? _schemaOneTables : _tableOrder;
+    final expectedTables = switch (schemaVersion) {
+      1 => _schemaOneTables,
+      2 => _schemaTwoTables,
+      _ => _tableOrder,
+    };
 
     final rawTables = decoded['tables'];
     if (rawTables is! Map<String, dynamic> ||
@@ -460,15 +467,18 @@ class LocalDatabase {
     Map<String, List<Map<String, Object?>>> tables,
     int schemaVersion,
   ) {
-    if (schemaVersion >= 2) {
-      return tables;
-    }
-    return {
-      ...tables,
-      'session_settings': [
+    final restoredTables = Map<String, List<Map<String, Object?>>>.from(tables);
+    if (schemaVersion < 2) {
+      restoredTables['session_settings'] = [
         Map<String, Object?>.from(_defaultSessionSettingsRow),
-      ],
-    };
+      ];
+    }
+    if (schemaVersion < 3) {
+      restoredTables['app_settings'] = [
+        Map<String, Object?>.from(_defaultAppSettingsRow),
+      ];
+    }
+    return restoredTables;
   }
 
   List<Map<String, Object?>> _decodeTableRows(Object? value, String table) {
@@ -690,6 +700,8 @@ class LocalDatabase {
         await _createSchemaV1(database);
       case 1:
         await _createSchemaV2(database);
+      case 2:
+        await _createSchemaV3(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -798,6 +810,17 @@ class LocalDatabase {
       )
     ''');
     await database.insert('session_settings', {..._defaultSessionSettingsRow});
+  }
+
+  Future<void> _createSchemaV3(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE app_settings (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        theme_preference TEXT NOT NULL
+          CHECK (theme_preference IN ('system', 'light', 'dark'))
+      )
+    ''');
+    await database.insert('app_settings', {..._defaultAppSettingsRow});
   }
 
   static DatabaseFactory _createDesktopDatabaseFactory() {

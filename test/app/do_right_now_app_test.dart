@@ -4,6 +4,7 @@ import 'package:do_right_now/app/do_right_now_app.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
 import 'package:do_right_now/features/tasks/task_repository.dart';
+import 'package:do_right_now/app/theme_preference.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -23,25 +24,71 @@ void main() {
     expect(find.textContaining('private database details'), findsNothing);
   });
 
+  testWidgets('applies and persists system, light, and dark theme choices', (
+    tester,
+  ) async {
+    late Directory temporaryDirectory;
+    await tester.runAsync(() async {
+      temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_theme_app_test_',
+      );
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => temporaryDirectory.delete(recursive: true));
+    });
+
+    await tester.pumpWidget(
+      DoRightNowApp(
+        localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
+      ),
+    );
+    await _pumpAppUntil(tester, find.byTooltip('Theme preference: System'));
+    expect(_themeMode(tester), ThemeMode.system);
+
+    await _selectTheme(tester, 'System', 'Light');
+    expect(_themeMode(tester), ThemeMode.light);
+
+    await _restartApp(tester, temporaryDirectory, 'Light');
+    expect(_themeMode(tester), ThemeMode.light);
+
+    await _selectTheme(tester, 'Light', 'Dark');
+    expect(_themeMode(tester), ThemeMode.dark);
+
+    await _restartApp(tester, temporaryDirectory, 'Dark');
+    expect(_themeMode(tester), ThemeMode.dark);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+  });
+
   testWidgets(
     'blocks the workspace and offers recovery for a corrupt database',
     (tester) async {
-      final temporaryDirectory = await Directory.systemTemp.createTemp(
-        'do_right_now_corrupt_app_test_',
-      );
-      addTearDown(() => temporaryDirectory.delete(recursive: true));
+      late Directory temporaryDirectory;
+      await tester.runAsync(() async {
+        temporaryDirectory = await Directory.systemTemp.createTemp(
+          'do_right_now_corrupt_app_test_',
+        );
+      });
+      addTearDown(() async {
+        await tester.runAsync(() => temporaryDirectory.delete(recursive: true));
+      });
       final databasePath = p.join(
         temporaryDirectory.path,
         'do_right_now.sqlite',
       );
-      await File(databasePath).writeAsString('not a SQLite database');
+      await tester.runAsync(
+        () => File(databasePath).writeAsString('not a SQLite database'),
+      );
 
       await tester.pumpWidget(
         DoRightNowApp(
           localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
         ),
       );
-      await tester.pumpAndSettle();
+      await _pumpAppUntil(tester, find.text('Local data recovery required'));
 
       expect(find.text('Local data recovery required'), findsOneWidget);
       expect(find.text('Inbox view'), findsNothing);
@@ -114,6 +161,50 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
   });
+}
+
+ThemeMode _themeMode(WidgetTester tester) =>
+    tester.widget<MaterialApp>(find.byType(MaterialApp)).themeMode!;
+
+Future<void> _selectTheme(
+  WidgetTester tester,
+  String currentLabel,
+  String nextLabel,
+) async {
+  await tester.tap(find.byTooltip('Theme preference: $currentLabel'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
+  await tester.tap(
+    find.widgetWithText(CheckedPopupMenuItem<AppThemePreference>, nextLabel),
+  );
+  await _pumpAppUntil(tester, find.byTooltip('Theme preference: $nextLabel'));
+}
+
+Future<void> _restartApp(
+  WidgetTester tester,
+  Directory supportDirectory,
+  String themeLabel,
+) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
+  );
+  await tester.pumpWidget(
+    DoRightNowApp(
+      localDatabase: LocalDatabase(supportDirectory: supportDirectory),
+    ),
+  );
+  await _pumpAppUntil(tester, find.byTooltip('Theme preference: $themeLabel'));
+}
+
+Future<void> _pumpAppUntil(WidgetTester tester, Finder finder) async {
+  for (var frame = 0; frame < 10 && finder.evaluate().isEmpty; frame++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(finder, findsOneWidget);
 }
 
 const _openError = PersistenceException(

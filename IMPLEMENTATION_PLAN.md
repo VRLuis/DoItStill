@@ -94,13 +94,13 @@ Specification: [Timer and Focus Sessions](docs/features/02-timer-and-sessions.md
 
 Specification: [Interface and Navigation](docs/features/07-interface-and-navigation.md).
 
-- [ ] Build the three-area workspace: sidebar/filters, task list, and timer plus selected task notes/metadata.
-- [ ] Implement the agreed Today, Inbox, High Priority, Projects, and Statistics navigation, respecting the MVP/version 2.0 decision for Statistics.
-- [ ] Implement priority/date sorting and a quick-play action that starts or activates the selected task's timer.
-- [ ] Provide the agreed narrow-window layout, scaling, empty states, and accessibility behavior.
-- [ ] Implement keyboard as well as mouse navigation for essential actions.
-- [ ] Implement light/dark theme behavior and the approved system-theme preference.
-- [ ] Verify navigation preserves task/note association and timer state while changing filters and selected tasks.
+- [x] Build the three-area workspace: sidebar/filters, task list, and timer plus selected task notes/metadata. The shared workspace uses focused task-list, task-details, and session panes.
+- [x] Implement the agreed Today, Inbox, High Priority, Projects, and Statistics navigation, respecting the MVP/version 2.0 decision for Statistics. Statistics remains deferred to Version 2.0; MVP navigation includes the other four destinations.
+- [x] Implement priority/date sorting and a quick-play action that starts or activates the selected task's timer. Repository ordering is retained, and quick-play uses the existing session safeguards.
+- [x] Provide the agreed narrow-window layout, scaling, empty states, and accessibility behavior.
+- [x] Implement keyboard as well as mouse navigation for essential actions.
+- [x] Implement light/dark theme behavior and the approved system-theme preference. System, light, and dark preferences persist across restarts.
+- [x] Verify navigation preserves task/note association and timer state while changing filters and selected tasks.
 
 ## Phase 5 — Desktop integrations
 
@@ -214,3 +214,4 @@ Specification: [Packaging and Publishing](docs/features/11-packaging-and-publish
 | 2026-12-15 | Phase 2 backup and recovery | `flutter test test/features/persistence/local_database_test.dart` passes all 10 tests, including user backup restore, JSON export/import and invalid-input rollback, damaged-file preservation, recoverable-data export, and restoration from a known-good backup. The app exposes these actions through its persistence dialog. |
 | 2026-12-15 | Phase 2 task metadata and filters | Added date-only due dates, local wall-clock reminders, project/tag assignment, editable task metadata, Today/Upcoming/high-priority/project/tag filters, and priority/date ordering tests. `flutter test test/features/tasks test/features/persistence` passes all 25 tests. `flutter analyze` reports 21 informational diagnostics and exits nonzero; the full `flutter test` run remains blocked by a 10-minute timeout in the corrupt-database recovery widget test. OS notification delivery remains outside Phase 2 task metadata. |
 | 2026-12-15 | Phase 3 timer sessions | Added persisted Pomodoro settings and schema-2 migration defaults, exact-boundary timed completion, cycle recommendations, startup reconciliation, and workspace controls/notices. `flutter test test/features/persistence/local_database_test.dart` passes 12 tests; `flutter test test/features/sessions test/features/tasks/task_workspace_test.dart` passes 20; the isolated app recovery test passes. Legacy schema-1 SQLite backups and JSON exports restore with defaults. `dart format --set-exit-if-changed lib test` and `git diff --check` pass. The combined app suite remains blocked by the existing corrupt-database recovery widget test; `flutter analyze` exits nonzero for an unrelated unused local in `test/features/tasks/task_repository_test.dart:129` plus informational diagnostics. No Windows/Linux GUI smoke test was run. |
+| 2026-12-16 | Phase 4 main interface and navigation | Completed the shared responsive workspace, approved MVP navigation and Inbox filtering, quick-play, persisted system/light/dark themes, keyboard/accessibility behavior, and task/note/session continuity. `flutter test` passes all 78 tests, including 18 workspace tests; formatting and `git diff --check` pass. `flutter analyze` reports 34 informational lint findings. No platform-specific desktop integration tests were run; Statistics remains deferred to Version 2.0 as specified. |
