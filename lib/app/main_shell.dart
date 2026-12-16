@@ -7,6 +7,7 @@ import '../features/tasks/task_repository.dart';
 import '../features/tasks/task_workspace.dart';
 import 'persistence_actions_dialog.dart';
 import 'persistence_error_presenter.dart';
+import 'theme_preference.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({
@@ -18,6 +19,9 @@ class MainShell extends StatefulWidget {
     this.database,
     this.recoveryRequired,
     this.onRecoveryComplete,
+    this.themePreference = AppThemePreference.system,
+    this.onThemePreferenceChanged,
+    this.onPreferencesRestored,
   });
 
   final String? persistenceErrorMessage;
@@ -27,6 +31,9 @@ class MainShell extends StatefulWidget {
   final Database? database;
   final DatabaseRecoveryRequired? recoveryRequired;
   final Future<void> Function()? onRecoveryComplete;
+  final AppThemePreference themePreference;
+  final Future<void> Function(AppThemePreference)? onThemePreferenceChanged;
+  final Future<void> Function()? onPreferencesRestored;
 
   @override
   State<MainShell> createState() => _MainShellState();
@@ -109,9 +116,31 @@ class _MainShellState extends State<MainShell> {
         if (mounted) {
           setState(() => _workspaceGeneration++);
         }
+        return widget.onPreferencesRestored?.call();
       },
     );
   }
+
+  Future<void> _selectThemePreference(AppThemePreference preference) async {
+    final onThemePreferenceChanged = widget.onThemePreferenceChanged;
+    if (preference == widget.themePreference ||
+        onThemePreferenceChanged == null) {
+      return;
+    }
+    try {
+      await onThemePreferenceChanged(preference);
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    }
+  }
+
+  IconData get _themeIcon => switch (widget.themePreference) {
+    AppThemePreference.system => Icons.brightness_auto_outlined,
+    AppThemePreference.light => Icons.light_mode_outlined,
+    AppThemePreference.dark => Icons.dark_mode_outlined,
+  };
 
   Widget _buildRecoveryMessage(BuildContext context) {
     final recovery = widget.recoveryRequired!;
@@ -205,6 +234,20 @@ class _MainShellState extends State<MainShell> {
               ],
             ),
             actions: [
+              if (widget.onThemePreferenceChanged != null)
+                PopupMenuButton<AppThemePreference>(
+                  tooltip: 'Theme preference: ${widget.themePreference.label}',
+                  icon: Icon(_themeIcon),
+                  onSelected: _selectThemePreference,
+                  itemBuilder: (context) => [
+                    for (final preference in AppThemePreference.values)
+                      CheckedPopupMenuItem<AppThemePreference>(
+                        value: preference,
+                        checked: preference == widget.themePreference,
+                        child: Text(preference.label),
+                      ),
+                  ],
+                ),
               if (canManagePersistence)
                 IconButton(
                   tooltip: needsRecovery ? 'Recover local data' : 'Local data',

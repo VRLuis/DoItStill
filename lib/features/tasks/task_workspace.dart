@@ -5,19 +5,18 @@ import 'package:flutter/material.dart';
 import '../../app/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
 import '../sessions/session_coordinator.dart';
+import '../sessions/session_panel.dart';
 import '../sessions/session_repository.dart';
 import '../sessions/session_settings_repository.dart';
 import 'markdown_note_editor.dart';
+import 'task_details_pane.dart';
+import 'task_list_pane.dart';
 import 'task_repository.dart';
 import 'task_title_shortcut_parser.dart';
-
-enum _TaskListFilter { all, today, upcoming, highPriority }
 
 enum TaskWorkspaceSection { today, inbox, highPriority, projects }
 
 enum _CompactWorkspacePane { tasks, details }
-
-enum _TaskEditorAction { archive, delete }
 
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
@@ -58,7 +57,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
-  _TaskListFilter _taskListFilter = _TaskListFilter.all;
+  TaskListFilter _taskListFilter = TaskListFilter.all;
   String? _projectFilter;
   String? _tagFilter;
   bool _isLoading = true;
@@ -118,18 +117,19 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       TaskWorkspaceSection.today =>
         task.dueDate != null &&
             _dateOnly(task.dueDate!).isAtSameMomentAs(today),
-      TaskWorkspaceSection.inbox => true,
+      TaskWorkspaceSection.inbox =>
+        task.statusName != 'Done' && task.projectName == null,
       TaskWorkspaceSection.highPriority => task.priority == TaskPriority.high,
       TaskWorkspaceSection.projects => task.projectName != null,
     };
     final matchesDateFilter = switch (_taskListFilter) {
-      _TaskListFilter.all => true,
-      _TaskListFilter.today =>
+      TaskListFilter.all => true,
+      TaskListFilter.today =>
         task.dueDate != null &&
             _dateOnly(task.dueDate!).isAtSameMomentAs(today),
-      _TaskListFilter.upcoming =>
+      TaskListFilter.upcoming =>
         task.dueDate != null && _dateOnly(task.dueDate!).isAfter(today),
-      _TaskListFilter.highPriority => task.priority == TaskPriority.high,
+      TaskListFilter.highPriority => task.priority == TaskPriority.high,
     };
     return matchesSection &&
         matchesDateFilter &&
@@ -177,7 +177,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       return;
     }
     setState(() {
-      _taskListFilter = _TaskListFilter.all;
+      _taskListFilter = TaskListFilter.all;
       _projectFilter = null;
       _tagFilter = null;
       if (noteSaved) {
@@ -695,6 +695,23 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     });
   }
 
+  Future<void> _quickPlayTask(TaskRecord task) async {
+    await _selectTask(task);
+    if (!mounted || _selectedTaskId != task.id) {
+      return;
+    }
+
+    if (_activeSession?.taskId == task.id) {
+      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
+      return;
+    }
+
+    await _startSession(task);
+    if (mounted && _selectedTaskId == task.id) {
+      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
+    }
+  }
+
   Future<void> _pauseSession(int sessionId) async {
     SessionCompletion? completion;
     await _runWrite(() async {
@@ -845,7 +862,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     ),
   );
 
-  Future<void> _setDateFilter(_TaskListFilter? filter) async {
+  Future<void> _setDateFilter(TaskListFilter? filter) async {
     if (filter == null) {
       return;
     }
@@ -885,7 +902,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         final taskList = SizedBox(
           width: constraints.maxWidth < 850 ? null : 300,
           height: constraints.maxWidth < 850 ? 260 : null,
-          child: _buildTaskList(),
+          child: _buildTaskListPane(),
         );
         final details = _buildTaskDetails();
         if (constraints.maxWidth < 850) {
@@ -940,296 +957,35 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     );
   }
 
-  Widget _buildTaskList() {
-    final visibleTasks = _visibleTasks;
-    final colorScheme = Theme.of(context).colorScheme;
-    final emptyTaskItemCount = visibleTasks.isEmpty ? 1 : 0;
-    final recentSessionItemCount = widget.section == TaskWorkspaceSection.inbox
-        ? _recentSessions.isEmpty
-              ? 2
-              : _recentSessions.length + 1
-        : 0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 12, 14),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _sectionTitle,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${visibleTasks.length} in view',
-                      style: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton.filledTonal(
-                tooltip: 'Create task',
-                onPressed: _createTask,
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ),
-        ),
-        SwitchListTile(
-          dense: true,
-          title: const Text('Include archived'),
-          value: _includeArchived,
-          onChanged: _switchArchivedVisibility,
-        ),
-        if (_tasks.isNotEmpty)
-          ExpansionTile(
-            title: const Text('Filters'),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  children: [
-                    DropdownButton<_TaskListFilter>(
-                      key: const Key('task-date-filter'),
-                      isExpanded: true,
-                      value: _taskListFilter,
-                      items: const [
-                        DropdownMenuItem(
-                          value: _TaskListFilter.all,
-                          child: Text('All tasks'),
-                        ),
-                        DropdownMenuItem(
-                          value: _TaskListFilter.today,
-                          child: Text('Due today'),
-                        ),
-                        DropdownMenuItem(
-                          value: _TaskListFilter.upcoming,
-                          child: Text('Upcoming'),
-                        ),
-                        DropdownMenuItem(
-                          value: _TaskListFilter.highPriority,
-                          child: Text('High priority'),
-                        ),
-                      ],
-                      onChanged: _setDateFilter,
-                    ),
-                    DropdownButton<String?>(
-                      key: const Key('task-project-filter'),
-                      isExpanded: true,
-                      value: _projectFilter,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('All projects'),
-                        ),
-                        for (final projectName in _projectNames)
-                          DropdownMenuItem<String?>(
-                            value: projectName,
-                            child: Text(projectName),
-                          ),
-                      ],
-                      onChanged: _setProjectFilter,
-                    ),
-                    DropdownButton<String?>(
-                      key: const Key('task-tag-filter'),
-                      isExpanded: true,
-                      value: _tagFilter,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('All tags'),
-                        ),
-                        for (final tagName in _tagNames)
-                          DropdownMenuItem<String?>(
-                            value: tagName,
-                            child: Text(tagName),
-                          ),
-                      ],
-                      onChanged: _setTagFilter,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        if (_isLoading && _tasks.isEmpty)
-          const Expanded(child: Center(child: CircularProgressIndicator()))
-        else if (_loadError != null)
-          Expanded(
-            child: SingleChildScrollView(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(_loadError!, textAlign: TextAlign.center),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _load,
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Retry'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          )
-        else
-          Expanded(
-            child: ListView.builder(
-              controller: _taskListScrollController,
-              itemCount:
-                  emptyTaskItemCount +
-                  visibleTasks.length +
-                  recentSessionItemCount,
-              itemBuilder: (context, index) {
-                if (emptyTaskItemCount > 0 && index == 0) {
-                  return Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Center(
-                      child: Text(
-                        _tasks.isEmpty
-                            ? 'No tasks yet. Create one to begin.'
-                            : 'No tasks match these filters.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  );
-                }
+  Widget _buildTaskListPane() => TaskListPane(
+    isInbox: widget.section == TaskWorkspaceSection.inbox,
+    sectionTitle: _sectionTitle,
+    tasks: _visibleTasks,
+    hasAnyTasks: _tasks.isNotEmpty,
+    selectedTaskId: _selectedTaskId,
+    includeArchived: _includeArchived,
+    taskListFilter: _taskListFilter,
+    projectFilter: _projectFilter,
+    tagFilter: _tagFilter,
+    projectNames: _projectNames,
+    tagNames: _tagNames,
+    recentSessions: _recentSessions,
+    isLoading: _isLoading,
+    loadError: _loadError,
+    scrollController: _taskListScrollController,
+    onCreateTask: _createTask,
+    onArchivedVisibilityChanged: _switchArchivedVisibility,
+    onDateFilterChanged: _setDateFilter,
+    onProjectFilterChanged: _setProjectFilter,
+    onTagFilterChanged: _setTagFilter,
+    onTaskSelected: _selectTask,
+    onQuickPlay: _quickPlayTask,
+    onRetryLoad: _load,
+  );
 
-                final taskIndex = index - emptyTaskItemCount;
-                if (taskIndex >= visibleTasks.length) {
-                  final recentSessionIndex = taskIndex - visibleTasks.length;
-                  if (recentSessionIndex == 0) {
-                    return Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
-                      child: Text(
-                        'Recent sessions',
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w700),
-                      ),
-                    );
-                  }
-                  if (_recentSessions.isEmpty) {
-                    return const Padding(
-                      padding: EdgeInsets.fromLTRB(20, 4, 12, 12),
-                      child: Text('No recent sessions yet.'),
-                    );
-                  }
-                  return _buildRecentSessionTile(
-                    _recentSessions[recentSessionIndex - 1],
-                  );
-                }
-
-                final task = visibleTasks[taskIndex];
-                final isSelected = task.id == _selectedTaskId;
-                final subtitle = [task.statusName, task.priority.label];
-                if (task.dueDate != null) {
-                  subtitle.add('Due ${_formatDate(task.dueDate!)}');
-                }
-                if (task.projectName != null) {
-                  subtitle.add(task.projectName!);
-                }
-                if (task.tags.isNotEmpty) {
-                  subtitle.add(task.tags.join(', '));
-                }
-                final priorityColor = switch (task.priority) {
-                  TaskPriority.high => colorScheme.error,
-                  TaskPriority.medium => colorScheme.tertiary,
-                  TaskPriority.low => colorScheme.primary,
-                };
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 4,
-                  ),
-                  child: Material(
-                    color: isSelected
-                        ? colorScheme.primaryContainer
-                        : colorScheme.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      side: BorderSide(
-                        color: isSelected
-                            ? colorScheme.primary.withValues(alpha: 0.4)
-                            : colorScheme.outlineVariant.withValues(alpha: 0.5),
-                      ),
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(14),
-                      onTap: () => _selectTask(task),
-                      child: Padding(
-                        padding: const EdgeInsets.all(12),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 4,
-                              height: 40,
-                              decoration: BoxDecoration(
-                                color: priorityColor,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Icon(
-                              task.isArchived
-                                  ? Icons.archive_outlined
-                                  : Icons.check_circle_outline,
-                              color: isSelected
-                                  ? colorScheme.onPrimaryContainer
-                                  : colorScheme.onSurfaceVariant,
-                              size: 20,
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    task.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleSmall
-                                        ?.copyWith(fontWeight: FontWeight.w600),
-                                  ),
-                                  const SizedBox(height: 3),
-                                  Text(
-                                    subtitle.join(' · '),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: Theme.of(context).textTheme.bodySmall
-                                        ?.copyWith(
-                                          color: colorScheme.onSurfaceVariant,
-                                        ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildNoteBoard(int taskId) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final saveStatus =
+  Widget _buildTaskDetails() {
+    final selectedTask = _selectedTask;
+    final noteSaveStatus =
         _noteSaveError ??
         (_isSavingNote
             ? 'Saving…'
@@ -1237,658 +993,91 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             ? 'Unsaved changes'
             : 'Saved automatically');
 
-    final editor = TextField(
-      key: const Key('task-note-field'),
-      controller: _noteController,
-      focusNode: _noteFocusNode,
-      onChanged: (_) => _handleNoteChanged(taskId),
-      expands: true,
-      minLines: null,
-      maxLines: null,
-      textAlignVertical: TextAlignVertical.top,
-      keyboardType: TextInputType.multiline,
-      decoration: const InputDecoration(
-        border: InputBorder.none,
-        hintText: 'Write Markdown notes for this task…',
-        contentPadding: EdgeInsets.zero,
+    return TaskDetailsPane(
+      task: selectedTask,
+      statuses: _statuses,
+      titleController: _titleController,
+      noteController: _noteController,
+      noteFocusNode: _noteFocusNode,
+      projectController: _projectController,
+      tagsController: _tagsController,
+      noteSaveStatus: noteSaveStatus,
+      hasNoteSaveError: _noteSaveError != null,
+      sessionHistory: _sessionHistory,
+      activeSession: _activeSession,
+      sessionPanel: selectedTask == null
+          ? null
+          : _buildSessionControls(selectedTask),
+      onTaskAction: (action) {
+        if (selectedTask == null) {
+          return;
+        }
+        if (action == TaskEditorAction.archive) {
+          _runWrite(
+            () => widget.taskRepository.setArchived(
+              selectedTask.id,
+              archived: !selectedTask.isArchived,
+            ),
+          );
+        } else {
+          _deleteSelectedTask();
+        }
+      },
+      onSaveTitle: _saveTaskTitle,
+      onStatusChanged: (statusId) {
+        if (selectedTask != null) {
+          _runWrite(
+            () => widget.taskRepository.updateTask(
+              selectedTask.id,
+              statusId: statusId,
+            ),
+          );
+        }
+      },
+      onPriorityChanged: (priority) {
+        if (selectedTask != null) {
+          _runWrite(
+            () => widget.taskRepository.updateTask(
+              selectedTask.id,
+              priority: priority,
+            ),
+          );
+        }
+      },
+      onNoteChanged: _handleNoteChanged,
+      onSelectDueDate: _selectDueDate,
+      onClearDueDate: (task) => _runWrite(
+        () => widget.taskRepository.updateTask(task.id, clearDueDate: true),
       ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _buildSectionHeading(
-                'Notes',
-                Icons.sticky_note_2_outlined,
-              ),
-            ),
-            Text(
-              saveStatus,
-              key: const Key('note-save-status'),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: _noteSaveError == null
-                    ? colorScheme.onSurfaceVariant
-                    : colorScheme.error,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            return Container(
-              height: constraints.maxWidth >= 760 ? 320 : 240,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: editor,
-            );
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _buildRecentSessionTile(SessionRecord session) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
-    child: ListTile(
-      dense: true,
-      leading: const Icon(Icons.timer_outlined),
-      title: Text(
-        session.taskTitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      onSelectReminder: _selectReminder,
+      onClearReminder: (task) => _runWrite(
+        () => widget.taskRepository.updateTask(task.id, clearReminderAt: true),
       ),
-      subtitle: Text(
-        '${_sessionModeLabel(session.mode)} · ${session.status.name} · '
-        '${_formatDuration(session.elapsedAt(DateTime.now()))}',
-      ),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      tileColor: Theme.of(context).colorScheme.surfaceContainerLow,
-    ),
-  );
-
-  Widget _buildTaskDetails() {
-    final task = _selectedTask;
-    if (task == null) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.edit_note_rounded,
-                size: 42,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Select a task to view its details.',
-                style: Theme.of(context).textTheme.titleMedium,
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    final colorScheme = Theme.of(context).colorScheme;
-    return ListView(
-      key: const Key('task-details-scroll'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
-      children: [
-        Container(
-          key: const Key('task-editor-header'),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: colorScheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: colorScheme.outlineVariant),
-          ),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'TASK DETAILS',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                  ),
-                  PopupMenuButton<_TaskEditorAction>(
-                    key: const Key('task-actions-menu'),
-                    tooltip: 'Task actions',
-                    onSelected: (action) {
-                      if (action == _TaskEditorAction.archive) {
-                        _runWrite(
-                          () => widget.taskRepository.setArchived(
-                            task.id,
-                            archived: !task.isArchived,
-                          ),
-                        );
-                      } else {
-                        _deleteSelectedTask();
-                      }
-                    },
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: _TaskEditorAction.archive,
-                        child: Row(
-                          children: [
-                            Icon(
-                              task.isArchived
-                                  ? Icons.unarchive_outlined
-                                  : Icons.archive_outlined,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                task.isArchived
-                                    ? 'Restore task'
-                                    : 'Archive task',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuItem(
-                        value: _TaskEditorAction.delete,
-                        child: Row(
-                          children: [
-                            Icon(Icons.delete_outline),
-                            SizedBox(width: 12),
-                            Expanded(
-                              child: Text(
-                                'Delete permanently',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                key: const Key('task-title-field'),
-                controller: _titleController,
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w700),
-                decoration: const InputDecoration(
-                  labelText: 'Task title',
-                  floatingLabelBehavior: FloatingLabelBehavior.always,
-                ),
-                textInputAction: TextInputAction.done,
-                onSubmitted: (_) => _saveTaskTitle(task),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Status'),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<int>(
-                          key: const Key('task-status-dropdown'),
-                          value: task.statusId,
-                          isExpanded: true,
-                          items: [
-                            for (final status in _statuses)
-                              DropdownMenuItem(
-                                value: status.id,
-                                child: Text(status.name),
-                              ),
-                          ],
-                          onChanged: (statusId) {
-                            if (statusId != null) {
-                              _runWrite(
-                                () => widget.taskRepository.updateTask(
-                                  task.id,
-                                  statusId: statusId,
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: InputDecorator(
-                      decoration: const InputDecoration(labelText: 'Priority'),
-                      child: DropdownButtonHideUnderline(
-                        child: DropdownButton<TaskPriority>(
-                          key: const Key('task-priority-dropdown'),
-                          value: task.priority,
-                          isExpanded: true,
-                          items: [
-                            for (final priority in TaskPriority.values)
-                              DropdownMenuItem(
-                                value: priority,
-                                child: Text(priority.label),
-                              ),
-                          ],
-                          onChanged: (priority) {
-                            if (priority != null) {
-                              _runWrite(
-                                () => widget.taskRepository.updateTask(
-                                  task.id,
-                                  priority: priority,
-                                ),
-                              );
-                            }
-                          },
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: Alignment.centerRight,
-                child: FilledButton.tonalIcon(
-                  key: const Key('save-task-title-button'),
-                  onPressed: () => _saveTaskTitle(task),
-                  icon: const Icon(Icons.save_outlined),
-                  label: const Text('Save title'),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 20),
-        _buildNoteBoard(task.id),
-        const SizedBox(height: 24),
-        _buildSectionHeading(
-          'Schedule and organization',
-          Icons.event_note_outlined,
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            OutlinedButton.icon(
-              key: const Key('task-due-date-button'),
-              onPressed: () => _selectDueDate(task),
-              icon: const Icon(Icons.calendar_today_outlined),
-              label: Text(
-                task.dueDate == null
-                    ? 'Set due date'
-                    : 'Due ${_formatDate(task.dueDate!)}',
-              ),
-            ),
-            if (task.dueDate != null)
-              IconButton(
-                tooltip: 'Clear due date',
-                onPressed: () => _runWrite(
-                  () => widget.taskRepository.updateTask(
-                    task.id,
-                    clearDueDate: true,
-                  ),
-                ),
-                icon: const Icon(Icons.event_busy_outlined),
-              ),
-            OutlinedButton.icon(
-              key: const Key('task-reminder-button'),
-              onPressed: () => _selectReminder(task),
-              icon: const Icon(Icons.notifications_outlined),
-              label: Text(
-                task.reminderAt == null
-                    ? 'Set reminder'
-                    : 'Reminder ${_formatReminder(task.reminderAt!)}',
-              ),
-            ),
-            if (task.reminderAt != null)
-              IconButton(
-                tooltip: 'Clear reminder',
-                onPressed: () => _runWrite(
-                  () => widget.taskRepository.updateTask(
-                    task.id,
-                    clearReminderAt: true,
-                  ),
-                ),
-                icon: const Icon(Icons.notifications_off_outlined),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final projectField = TextField(
-              key: const Key('task-project-field'),
-              controller: _projectController,
-              decoration: const InputDecoration(labelText: 'Project'),
-            );
-            final tagsField = TextField(
-              key: const Key('task-tags-field'),
-              controller: _tagsController,
-              decoration: const InputDecoration(
-                labelText: 'Tags',
-                hintText: 'Separate tags with commas',
-              ),
-            );
-            if (constraints.maxWidth >= 520) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: projectField),
-                  const SizedBox(width: 12),
-                  Expanded(child: tagsField),
-                ],
-              );
-            }
-            return Column(children: [projectField, tagsField]);
-          },
-        ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton.tonal(
-            key: const Key('save-task-metadata-button'),
-            onPressed: () => _saveTaskMetadata(task),
-            child: const Text('Save metadata'),
-          ),
-        ),
-        const Divider(height: 32),
-        _buildSessionControls(task),
-        const SizedBox(height: 16),
-        _buildSectionHeading('Session history', Icons.history_rounded),
-        if (_sessionHistory.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('No sessions recorded for this task.'),
-          )
-        else
-          for (final session in _sessionHistory)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(
-                session.status == SessionStatus.completed
-                    ? Icons.check_circle_outline
-                    : Icons.pause_circle_outline,
-              ),
-              title: Text(_formatDuration(session.elapsedSeconds)),
-              subtitle: Text('${session.mode.name} · ${session.status.name}'),
-              trailing:
-                  session.status == SessionStatus.paused &&
-                      session.id != _activeSession?.id
-                  ? TextButton(
-                      onPressed: () => _runWrite(
-                        () =>
-                            widget.sessionCoordinator.resumeSession(session.id),
-                      ),
-                      child: const Text('Resume'),
-                    )
-                  : null,
-            ),
-      ],
+      onSaveMetadata: _saveTaskMetadata,
+      onResumeSession: (sessionId) =>
+          _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
     );
   }
 
-  Widget _buildSessionControls(TaskRecord selectedTask) {
-    final activeSession = _activeSession;
-    final elapsedSeconds = activeSession?.elapsedAt(DateTime.now()) ?? 0;
-    final remainingSeconds = activeSession?.targetSeconds == null
-        ? null
-        : (activeSession!.targetSeconds! - elapsedSeconds).clamp(0, 1 << 31);
-    final colorScheme = Theme.of(context).colorScheme;
-    final timerColor = activeSession == null
-        ? colorScheme.surfaceContainerLow
-        : colorScheme.primaryContainer;
-
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: timerColor,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colorScheme.outlineVariant),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.bolt_rounded, color: colorScheme.primary),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Focus session',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (activeSession != null)
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  label: Text(activeSession.status.name),
-                ),
-            ],
-          ),
-          if (activeSession != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              'Session for ${activeSession.taskTitle} · '
-              '${_sessionModeLabel(activeSession.mode)}',
-            ),
-            const SizedBox(height: 4),
-            Text(
-              remainingSeconds == null
-                  ? _formatClock(elapsedSeconds)
-                  : _formatClock(remainingSeconds),
-              key: const Key('session-clock'),
-              style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                color: colorScheme.onPrimaryContainer,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (activeSession.status == SessionStatus.running)
-                  OutlinedButton.icon(
-                    onPressed: () => _pauseSession(activeSession.id),
-                    icon: const Icon(Icons.pause_rounded),
-                    label: const Text('Pause'),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: () => _runWrite(
-                      () => widget.sessionCoordinator.resumeSession(
-                        activeSession.id,
-                      ),
-                    ),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Resume'),
-                  ),
-                if (activeSession.status == SessionStatus.paused &&
-                    activeSession.taskId != selectedTask.id)
-                  FilledButton.tonal(
-                    onPressed: () => _startSession(selectedTask),
-                    child: const Text('Start for this task'),
-                  ),
-                FilledButton.tonal(
-                  onPressed: () => _runWrite(
-                    () => widget.sessionCoordinator.finishSession(
-                      activeSession.id,
-                    ),
-                  ),
-                  child: const Text('Finish and record'),
-                ),
-                TextButton(
-                  onPressed: () => _discardSession(activeSession),
-                  child: const Text('Discard'),
-                ),
-              ],
-            ),
-          ] else ...[
-            const SizedBox(height: 6),
-            Text(
-              _recommendedNextMode == null
-                  ? 'Choose a mode and give this task your full attention.'
-                  : 'Recommended next: '
-                        '${_sessionModeLabel(_recommendedNextMode!)}. '
-                        'Start when you are ready.',
-              style: Theme.of(context).textTheme.bodyMedium
-                  ?.copyWith(color: colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                DropdownButton<SessionMode>(
-                  key: const Key('session-mode-dropdown'),
-                  value: _selectedSessionMode,
-                  items: const [
-                    DropdownMenuItem(
-                      value: SessionMode.pomodoroWork,
-                      child: Text('Pomodoro work'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.shortBreak,
-                      child: Text('Short break'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.longBreak,
-                      child: Text('Long break'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.stopwatch,
-                      child: Text('Stopwatch'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.countdown,
-                      child: Text('Countdown'),
-                    ),
-                  ],
-                  onChanged: (mode) {
-                    if (mode != null) {
-                      setState(() => _selectedSessionMode = mode);
-                    }
-                  },
-                ),
-                if (_selectedSessionMode == SessionMode.countdown)
-                  SizedBox(
-                    width: 160,
-                    child: TextField(
-                      controller: _countdownSecondsController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Duration (seconds)',
-                      ),
-                    ),
-                  ),
-                FilledButton.icon(
-                  onPressed: () => _startSession(selectedTask),
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Start session'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Material(
-              color: colorScheme.surfaceContainerLow,
-              child: _buildPomodoroSettings(),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPomodoroSettings() => ExpansionTile(
-    key: const Key('pomodoro-settings-expansion'),
-    title: const Text('Pomodoro settings'),
-    childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-    children: [
-      Wrap(
-        spacing: 12,
-        runSpacing: 8,
-        children: [
-          _pomodoroSettingField(
-            key: const Key('pomodoro-work-minutes'),
-            label: 'Work (minutes)',
-            controller: _workDurationMinutesController,
-          ),
-          _pomodoroSettingField(
-            key: const Key('pomodoro-short-break-minutes'),
-            label: 'Short break (minutes)',
-            controller: _shortBreakMinutesController,
-          ),
-          _pomodoroSettingField(
-            key: const Key('pomodoro-long-break-minutes'),
-            label: 'Long break (minutes)',
-            controller: _longBreakMinutesController,
-          ),
-          _pomodoroSettingField(
-            key: const Key('pomodoro-long-break-interval'),
-            label: 'Long break after',
-            controller: _longBreakIntervalController,
-          ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      Align(
-        alignment: Alignment.centerRight,
-        child: FilledButton.tonal(
-          key: const Key('save-pomodoro-settings'),
-          onPressed: _savePomodoroSettings,
-          child: const Text('Save Pomodoro settings'),
-        ),
-      ),
-    ],
-  );
-
-  Widget _pomodoroSettingField({
-    required Key key,
-    required String label,
-    required TextEditingController controller,
-  }) => SizedBox(
-    width: 150,
-    child: TextField(
-      key: key,
-      controller: controller,
-      keyboardType: TextInputType.number,
-      decoration: InputDecoration(labelText: label),
-    ),
-  );
-
-  Widget _buildSectionHeading(String title, IconData icon) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: Row(
-      children: [
-        Icon(icon, size: 20, color: Theme.of(context).colorScheme.primary),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-      ],
-    ),
+  Widget _buildSessionControls(TaskRecord selectedTask) => SessionPanel(
+    selectedTask: selectedTask,
+    activeSession: _activeSession,
+    recommendedNextMode: _recommendedNextMode,
+    selectedSessionMode: _selectedSessionMode,
+    countdownSecondsController: _countdownSecondsController,
+    workDurationMinutesController: _workDurationMinutesController,
+    shortBreakMinutesController: _shortBreakMinutesController,
+    longBreakMinutesController: _longBreakMinutesController,
+    longBreakIntervalController: _longBreakIntervalController,
+    onSessionModeChanged: (mode) => setState(() => _selectedSessionMode = mode),
+    onStart: () => _startSession(selectedTask),
+    onPause: _pauseSession,
+    onResume: (sessionId) =>
+        _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
+    onFinish: (sessionId) =>
+        _runWrite(() => widget.sessionCoordinator.finishSession(sessionId)),
+    onDiscard: _discardSession,
+    onSavePomodoroSettings: _savePomodoroSettings,
   );
 
   Future<void> _saveTaskTitle(TaskRecord task) => _runWrite(
@@ -1899,24 +1088,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   DateTime _dateOnly(DateTime value) =>
       DateTime(value.year, value.month, value.day);
 
-  String _formatDate(DateTime value) =>
-      '${value.year.toString().padLeft(4, '0')}-'
-      '${value.month.toString().padLeft(2, '0')}-'
-      '${value.day.toString().padLeft(2, '0')}';
-
-  String _formatReminder(DateTime value) =>
-      '${_formatDate(value)} ${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
-
-  String _formatClock(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    final remainingSeconds = seconds % 60;
-    return '${hours.toString().padLeft(2, '0')}:'
-        '${minutes.toString().padLeft(2, '0')}:'
-        '${remainingSeconds.toString().padLeft(2, '0')}';
-  }
-
   String _sessionModeLabel(SessionMode mode) => switch (mode) {
     SessionMode.pomodoroWork => 'Pomodoro work',
     SessionMode.shortBreak => 'Short break',
@@ -1924,16 +1095,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     SessionMode.stopwatch => 'Stopwatch',
     SessionMode.countdown => 'Countdown',
   };
-
-  String _formatDuration(int seconds) {
-    final hours = seconds ~/ 3600;
-    final minutes = (seconds % 3600) ~/ 60;
-    final remainingSeconds = seconds % 60;
-    if (hours > 0) {
-      return '${hours}h ${minutes}m ${remainingSeconds}s';
-    }
-    return '${minutes}m ${remainingSeconds}s';
-  }
 }
 
 class _CreateTaskDialog extends StatefulWidget {

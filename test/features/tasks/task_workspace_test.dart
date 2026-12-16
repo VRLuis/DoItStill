@@ -1,3 +1,5 @@
+import 'dart:ui' show Tristate;
+
 import 'package:do_right_now/app/main_shell.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/sessions/session_coordinator.dart';
@@ -6,6 +8,7 @@ import 'package:do_right_now/features/sessions/session_settings_repository.dart'
 import 'package:do_right_now/features/tasks/task_repository.dart';
 import 'package:do_right_now/features/tasks/task_workspace.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -81,6 +84,194 @@ void main() {
     );
   });
 
+  testWidgets('quick play starts and focuses the same task session', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Quick play task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+    final sessionRepository = _MemorySessionStore();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(sessionRepository),
+          ),
+        ),
+      ),
+    );
+    final quickPlayButton = find.byKey(const Key('task-quick-play-1'));
+    await _pumpUntil(tester, quickPlayButton);
+
+    await tester.tap(quickPlayButton);
+    await _pumpUntil(tester, find.text('Pause'));
+    final firstSession = sessionRepository.getSessions(1).single;
+    expect(firstSession.status, SessionStatus.running);
+
+    await tester.tap(quickPlayButton);
+    await tester.pumpAndSettle();
+
+    expect(sessionRepository.getSessions(1), hasLength(1));
+    expect(sessionRepository.activeSession?.id, firstSession.id);
+    expect(sessionRepository.activeSession?.taskId, 1);
+
+    await tester.ensureVisible(find.text('Pause'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pause'));
+    await _pumpUntil(tester, find.text('Resume'));
+    await tester.tap(quickPlayButton);
+    await tester.pumpAndSettle();
+
+    expect(sessionRepository.getSessions(1), hasLength(1));
+    expect(sessionRepository.activeSession?.id, firstSession.id);
+    expect(sessionRepository.activeSession?.status, SessionStatus.paused);
+  });
+
+  testWidgets('quick play has an accessible name and keyboard activation', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Keyboard task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+    final sessionRepository = _MemorySessionStore();
+    final semantics = tester.ensureSemantics();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(sessionRepository),
+          ),
+        ),
+      ),
+    );
+    final quickPlayButton = find.byKey(const Key('task-quick-play-1'));
+    await _pumpUntil(tester, quickPlayButton);
+
+    expect(
+      tester.getSemantics(quickPlayButton).label,
+      'Quick play: Keyboard task',
+    );
+    var quickPlayFocused =
+        tester.getSemantics(quickPlayButton).flagsCollection.isFocused ==
+        Tristate.isTrue;
+    for (var index = 0; index < 20 && !quickPlayFocused; index++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      quickPlayFocused =
+          tester.getSemantics(quickPlayButton).flagsCollection.isFocused ==
+          Tristate.isTrue;
+    }
+    expect(quickPlayFocused, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await _pumpUntil(tester, find.text('Pause'));
+    expect(sessionRepository.activeSession?.taskId, 1);
+    semantics.dispose();
+  });
+
+  testWidgets('quick play respects paused cross-task confirmation', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.addAll([
+        const TaskRecord(
+          id: 1,
+          title: 'Paused task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+        const TaskRecord(
+          id: 2,
+          title: 'Quick play target',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      ]);
+    final sessionRepository = _MemorySessionStore();
+    final pausedSession = await sessionRepository.startSession(
+      taskId: 1,
+      taskTitle: 'Paused task',
+      mode: SessionMode.stopwatch,
+    );
+    await sessionRepository.pauseSession(pausedSession.id);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(sessionRepository),
+          ),
+        ),
+      ),
+    );
+    final quickPlayButton = find.byKey(const Key('task-quick-play-2'));
+    await _pumpUntil(tester, quickPlayButton);
+
+    await tester.tap(quickPlayButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Start a session for another task?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(sessionRepository.activeSession?.taskId, 1);
+    expect(sessionRepository.getSessions(2), isEmpty);
+
+    await tester.tap(quickPlayButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start session'));
+    await _pumpUntil(tester, find.text('Pause'));
+
+    expect(sessionRepository.getSessions(1), hasLength(1));
+    expect(sessionRepository.getSessions(2), hasLength(1));
+    expect(sessionRepository.activeSession?.taskId, 2);
+    expect(sessionRepository.activeSession?.status, SessionStatus.running);
+
+    await tester.tap(find.byKey(const Key('task-quick-play-1')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Pause or finish the running session before starting another.'),
+      findsOneWidget,
+    );
+    expect(sessionRepository.getSessions(1), hasLength(1));
+    expect(sessionRepository.getSessions(2), hasLength(1));
+    expect(sessionRepository.activeSession?.taskId, 2);
+    expect(sessionRepository.activeSession?.status, SessionStatus.running);
+  });
+
   testWidgets('task title shortcuts set due date, priority, and project', (
     tester,
   ) async {
@@ -94,6 +285,7 @@ void main() {
           body: TaskWorkspace(
             taskRepository: taskRepository,
             sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
           ),
         ),
       ),
@@ -437,6 +629,46 @@ void main() {
     );
   });
 
+  testWidgets('compact task details remain usable with larger text', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Scaled details task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.8)),
+          child: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Scaled details task'));
+    await tester.tap(find.text('Scaled details task').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    expect(find.byKey(const Key('compact-workspace-switcher')), findsOneWidget);
+    expect(find.byKey(const Key('task-note-field')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('task editor groups its key controls in the details header', (
     tester,
   ) async {
@@ -580,7 +812,7 @@ void main() {
           title: 'Organize task',
           statusId: 1,
           statusName: 'To do',
-          priority: TaskPriority.medium,
+          priority: TaskPriority.high,
           note: '',
           isArchived: false,
         ),
@@ -592,6 +824,7 @@ void main() {
           body: TaskWorkspace(
             taskRepository: taskRepository,
             sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.highPriority,
           ),
         ),
       ),
@@ -681,6 +914,7 @@ void main() {
           body: TaskWorkspace(
             taskRepository: taskRepository,
             sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
           ),
         ),
       ),
@@ -734,6 +968,59 @@ void main() {
     expect(find.text('Due upcoming'), findsNothing);
   });
 
+  testWidgets('Inbox empty state offers task creation when no tasks match', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.addAll([
+        const TaskRecord(
+          id: 1,
+          title: 'Completed task',
+          statusId: 3,
+          statusName: 'Done',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+        const TaskRecord(
+          id: 2,
+          title: 'Project task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+          projectName: 'Launch',
+        ),
+      ])
+      .._nextId = 3;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('No inbox tasks yet.'));
+
+    expect(find.text('Completed task'), findsNothing);
+    expect(find.text('Project task'), findsNothing);
+    await tester.tap(find.byKey(const Key('inbox-empty-create-task')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byType(TextField).first, 'A new inbox task');
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    expect(taskRepository.tasks.last.title, 'A new inbox task');
+    expect(taskRepository.tasks.last.projectName, isNull);
+  });
+
   testWidgets('sidebar opens Inbox and routes to task sections', (
     tester,
   ) async {
@@ -780,6 +1067,15 @@ void main() {
           isArchived: false,
           dueDate: DateTime(today.year, today.month, today.day),
         ),
+        const TaskRecord(
+          id: 5,
+          title: 'Completed work',
+          statusId: 3,
+          statusName: 'Done',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
       ]);
     final sessionStore = _MemorySessionStore();
     final recentSession = await sessionStore.startSession(
@@ -805,9 +1101,10 @@ void main() {
     );
     expect(find.text('Recent sessions'), findsOneWidget);
     expect(find.text('High priority work'), findsOneWidget);
-    expect(find.text('Project work'), findsOneWidget);
     expect(find.text('Due today work'), findsOneWidget);
     expect(find.text('Undated inbox work'), findsWidgets);
+    expect(find.text('Project work'), findsNothing);
+    expect(find.text('Completed work'), findsNothing);
     expect(find.textContaining('Stopwatch · completed'), findsOneWidget);
 
     await tester.tap(
@@ -841,6 +1138,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Project work'), findsOneWidget);
     expect(find.text('High priority work'), findsNothing);
+  });
+
+  testWidgets('section changes save notes and retain the active task session', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final today = DateTime.now();
+    final dueToday = DateTime(today.year, today.month, today.day);
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        TaskRecord(
+          id: 1,
+          title: 'Continuity task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+          dueDate: dueToday,
+        ),
+      );
+    final sessionStore = _MemorySessionStore();
+    await sessionStore.startSession(
+      taskId: 1,
+      taskTitle: 'Continuity task',
+      mode: SessionMode.stopwatch,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          taskRepository: taskRepository,
+          sessionCoordinator: _coordinator(sessionStore),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Continuity task'));
+    await tester.tap(find.text('Continuity task').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+
+    const note = 'Keep this note with the selected task.';
+    await tester.enterText(find.byKey(const Key('task-note-field')), note);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('Today'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(taskRepository.tasks.single.note, note);
+    expect(find.text('Continuity task'), findsWidgets);
+    expect(find.byKey(const Key('task-note-field')), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('task-note-field')))
+          .controller
+          ?.text,
+      note,
+    );
+    final activeSession = await sessionStore.getActiveSession();
+    expect(activeSession?.taskId, 1);
+    expect(activeSession?.status, SessionStatus.running);
   });
 }
 
