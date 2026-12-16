@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/persistence/local_database.dart';
-import '../features/sessions/session_repository.dart';
+import '../features/sessions/session_coordinator.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/tasks/task_workspace.dart';
 import 'persistence_actions_dialog.dart';
@@ -13,7 +13,7 @@ class MainShell extends StatefulWidget {
     super.key,
     this.persistenceErrorMessage,
     this.taskRepository,
-    this.sessionRepository,
+    this.sessionCoordinator,
     this.localDatabase,
     this.database,
     this.recoveryRequired,
@@ -22,7 +22,7 @@ class MainShell extends StatefulWidget {
 
   final String? persistenceErrorMessage;
   final TaskStore? taskRepository;
-  final SessionStore? sessionRepository;
+  final SessionCoordinator? sessionCoordinator;
   final LocalDatabase? localDatabase;
   final Database? database;
   final DatabaseRecoveryRequired? recoveryRequired;
@@ -38,25 +38,29 @@ class _MainShellState extends State<MainShell> {
       label: 'Today',
       icon: Icons.today_outlined,
       selectedIcon: Icons.today,
+      section: TaskWorkspaceSection.today,
     ),
     _ShellDestination(
       label: 'Inbox',
       icon: Icons.inbox_outlined,
       selectedIcon: Icons.inbox,
+      section: TaskWorkspaceSection.inbox,
     ),
     _ShellDestination(
       label: 'High Priority',
       icon: Icons.flag_outlined,
       selectedIcon: Icons.flag,
+      section: TaskWorkspaceSection.highPriority,
     ),
     _ShellDestination(
       label: 'Projects',
       icon: Icons.folder_outlined,
       selectedIcon: Icons.folder,
+      section: TaskWorkspaceSection.projects,
     ),
   ];
 
-  int _selectedIndex = 0;
+  int _selectedIndex = 1;
   int _workspaceGeneration = 0;
   String? _presentedPersistenceError;
 
@@ -231,11 +235,12 @@ class _MainShellState extends State<MainShell> {
                 child: needsRecovery
                     ? _buildRecoveryMessage(context)
                     : widget.taskRepository != null &&
-                          widget.sessionRepository != null
+                          widget.sessionCoordinator != null
                     ? TaskWorkspace(
                         key: ValueKey(_workspaceGeneration),
                         taskRepository: widget.taskRepository!,
-                        sessionRepository: widget.sessionRepository!,
+                        sessionCoordinator: widget.sessionCoordinator!,
+                        section: destination.section,
                       )
                     : Center(
                         child: Column(
@@ -288,9 +293,11 @@ class _ShellDestination {
     required this.label,
     required this.icon,
     required this.selectedIcon,
+    required this.section,
   });
 
   final String label;
   final IconData icon;
   final IconData selectedIcon;
+  final TaskWorkspaceSection section;
 }

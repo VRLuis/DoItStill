@@ -75,6 +75,10 @@ abstract interface class SessionStore {
 
   Future<List<SessionRecord>> getSessionsForTask(int taskId);
 
+  Future<List<SessionRecord>> getRecentSessions({int limit = 8});
+
+  Future<int> getCompletedPomodoroWorkSessionCount();
+
   Future<SessionRecord> startSession({
     required int taskId,
     required String taskTitle,
@@ -87,6 +91,8 @@ abstract interface class SessionStore {
   Future<void> resumeSession(int sessionId);
 
   Future<void> finishSession(int sessionId);
+
+  Future<SessionRecord?> completeTimedSessionAtTarget(int sessionId);
 
   Future<void> discardSession(int sessionId);
 }
@@ -127,6 +133,37 @@ class SessionRepository implements SessionStore {
         );
         return rows.map(SessionRecord.fromRow).toList(growable: false);
       });
+
+  @override
+  Future<List<SessionRecord>> getRecentSessions({int limit = 8}) {
+    if (limit <= 0) {
+      throw ArgumentError.value(limit, 'limit', 'Must be positive.');
+    }
+    return _localDatabase.read(_database, (executor) async {
+      final rows = await executor.query(
+        'sessions',
+        orderBy: 'started_at DESC, id DESC',
+        limit: limit,
+      );
+      return rows.map(SessionRecord.fromRow).toList(growable: false);
+    });
+  }
+
+  @override
+  Future<int> getCompletedPomodoroWorkSessionCount() => _localDatabase.read(
+    _database,
+    (executor) async {
+      final rows = await executor.rawQuery(
+        '''
+          SELECT COUNT(*) AS completed_count
+          FROM sessions
+          WHERE mode = ? AND status = ?
+        ''',
+        [SessionMode.pomodoroWork.databaseValue, SessionStatus.completed.name],
+      );
+      return rows.single['completed_count']! as int;
+    },
+  );
 
   @override
   Future<SessionRecord> startSession({
@@ -284,6 +321,57 @@ class SessionRepository implements SessionStore {
     if (!finished) {
       throw StateError('Only an active session can be finished.');
     }
+  }
+
+  @override
+  Future<SessionRecord?> completeTimedSessionAtTarget(int sessionId) async {
+    final now = _clock().toUtc();
+    return _localDatabase.write<SessionRecord?>(_database, (transaction) async {
+      final rows = await transaction.query(
+        'sessions',
+        where: "id = ? AND status = 'running'",
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) {
+        return null;
+      }
+
+      final session = SessionRecord.fromRow(rows.single);
+      final targetSeconds = session.targetSeconds;
+      final activeSince = session.activeSince;
+      if (targetSeconds == null ||
+          activeSince == null ||
+          session.elapsedAt(now) < targetSeconds) {
+        return null;
+      }
+
+      final targetReachedAt = activeSince.add(
+        Duration(seconds: targetSeconds - session.elapsedSeconds),
+      );
+      final updated = await transaction.update(
+        'sessions',
+        {
+          'status': SessionStatus.completed.name,
+          'active_since': null,
+          'ended_at': targetReachedAt.toIso8601String(),
+          'elapsed_seconds': targetSeconds,
+        },
+        where: "id = ? AND status = 'running'",
+        whereArgs: [sessionId],
+      );
+      if (updated == 0) {
+        return null;
+      }
+
+      final completedRows = await transaction.query(
+        'sessions',
+        where: 'id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      return SessionRecord.fromRow(completedRows.single);
+    });
   }
 
   @override

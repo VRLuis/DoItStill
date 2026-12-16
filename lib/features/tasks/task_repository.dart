@@ -108,6 +108,8 @@ abstract interface class TaskStore {
     required String title,
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
+    DateTime? dueDate,
+    String? projectName,
   });
 
   Future<void> updateTask(
@@ -234,10 +236,20 @@ class TaskRepository implements TaskStore {
     required String title,
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
+    DateTime? dueDate,
+    String? projectName,
   }) async {
     final trimmedTitle = title.trim();
     if (trimmedTitle.isEmpty) {
       throw ArgumentError.value(title, 'title', 'Task title cannot be blank.');
+    }
+    final trimmedProjectName = projectName?.trim();
+    if (trimmedProjectName != null && trimmedProjectName.isEmpty) {
+      throw ArgumentError.value(
+        projectName,
+        'projectName',
+        'Project name cannot be blank.',
+      );
     }
 
     final taskId = await _localDatabase.write<int?>(_database, (
@@ -256,11 +268,21 @@ class TaskRepository implements TaskStore {
       }
 
       final selectedStatusId = statuses.single['id']! as int;
-      final id = await transaction.insert('tasks', {
+      final values = <String, Object?>{
         'title': trimmedTitle,
         'status_id': selectedStatusId,
         'priority': priority.databaseValue,
-      });
+      };
+      if (dueDate != null) {
+        values['due_date'] = _dateOnly(dueDate);
+      }
+      if (trimmedProjectName != null) {
+        values['project_id'] = await _projectIdForName(
+          transaction,
+          trimmedProjectName,
+        );
+      }
+      final id = await transaction.insert('tasks', {...values});
       await transaction.insert('notes', {'task_id': id, 'markdown': ''});
       return id;
     });

@@ -105,6 +105,21 @@ void main() {
     expect(updatedTask.tags, isEmpty);
   });
 
+  test('creates task with due date, priority, and project metadata', () async {
+    final task = await tasks.createTask(
+      title: 'Ship release',
+      dueDate: DateTime(2026, 12, 20, 18),
+      priority: TaskPriority.high,
+      projectName: 'Product launch',
+    );
+
+    expect(task.title, 'Ship release');
+    expect(task.dueDate, DateTime(2026, 12, 20));
+    expect(task.priority, TaskPriority.high);
+    expect(task.projectName, 'Product launch');
+    expect(await database.query('projects'), hasLength(1));
+  });
+
   test('reuses projects and tags without case-sensitive duplicates', () async {
     final firstTask = await tasks.createTask(title: 'First task');
     final secondTask = await tasks.createTask(title: 'Second task');
@@ -126,7 +141,7 @@ void main() {
   });
 
   test('orders tasks by priority and then by due date', () async {
-    final highWithoutDate = await tasks.createTask(
+    await tasks.createTask(
       title: 'High without date',
       priority: TaskPriority.high,
     );
