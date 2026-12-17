@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../tasks/task_repository.dart';
 import 'session_repository.dart';
 
 class SessionPanel extends StatelessWidget {
   const SessionPanel({
-    required this.selectedTask,
+    required this.selectedTaskId,
     required this.activeSession,
     required this.recommendedNextMode,
     required this.selectedSessionMode,
@@ -24,7 +23,7 @@ class SessionPanel extends StatelessWidget {
     super.key,
   });
 
-  final TaskRecord selectedTask;
+  final int selectedTaskId;
   final SessionRecord? activeSession;
   final SessionMode? recommendedNextMode;
   final SessionMode selectedSessionMode;
@@ -117,7 +116,7 @@ class SessionPanel extends StatelessWidget {
                     label: const Text('Resume'),
                   ),
                 if (activeSession.status == SessionStatus.paused &&
-                    activeSession.taskId != selectedTask.id)
+                    activeSession.taskId != selectedTaskId)
                   FilledButton.tonal(
                     onPressed: onStart,
                     child: const Text('Start for this task'),

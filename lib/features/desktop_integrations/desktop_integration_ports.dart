@@ -1,5 +1,5 @@
 import '../sessions/session_coordinator.dart';
-import 'mini_player_preferences.dart';
+import '../preferences/mini_player_preferences.dart';
 
 enum DesktopIntegrationCapability {
   notifications,

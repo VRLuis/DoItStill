@@ -5,24 +5,24 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:window_manager/window_manager.dart';
 
-import '../features/persistence/local_database.dart';
-import '../features/persistence/sqlite_mini_player_preference_store.dart';
-import '../features/persistence/sqlite_notification_preference_store.dart';
-import '../features/persistence/sqlite_global_shortcut_preference_store.dart';
-import '../features/persistence/sqlite_theme_preference_store.dart';
 import '../features/desktop_integrations/desktop_integration_coordinator.dart';
-import '../features/desktop_integrations/desktop_multi_window_mini_player_port.dart';
 import '../features/desktop_integrations/desktop_integration_ports.dart';
+import '../features/desktop_integrations/desktop_multi_window_mini_player_port.dart';
 import '../features/desktop_integrations/flutter_local_notifications_adapter.dart';
 import '../features/desktop_integrations/native_global_shortcut_port.dart';
 import '../features/desktop_integrations/native_system_tray_port.dart';
+import '../features/persistence/local_database.dart';
+import '../features/persistence/sqlite_global_shortcut_preference_store.dart';
+import '../features/persistence/sqlite_mini_player_preference_store.dart';
+import '../features/persistence/sqlite_notification_preference_store.dart';
+import '../features/persistence/sqlite_theme_preference_store.dart';
+import '../features/preferences/theme_preference.dart';
 import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
 import '../features/sessions/session_settings_repository.dart';
 import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
 import 'quick_task_capture_dialog.dart';
-import 'theme_preference.dart';
 
 class DoRightNowApp extends StatefulWidget {
   const DoRightNowApp({

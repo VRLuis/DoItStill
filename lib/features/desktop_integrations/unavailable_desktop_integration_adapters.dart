@@ -1,6 +1,6 @@
 import '../sessions/session_coordinator.dart';
+import '../preferences/mini_player_preferences.dart';
 import 'desktop_integration_ports.dart';
-import 'mini_player_preferences.dart';
 
 const _unavailableReason =
     'This desktop integration is not configured on this platform.';

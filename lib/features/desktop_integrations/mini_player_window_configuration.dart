@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import '../sessions/session_coordinator.dart';
 import '../sessions/session_repository.dart';
-import 'mini_player_preferences.dart';
+import '../preferences/mini_player_preferences.dart';
 
 class MiniPlayerWindowConfiguration {
   const MiniPlayerWindowConfiguration({

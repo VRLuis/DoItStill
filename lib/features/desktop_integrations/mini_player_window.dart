@@ -7,8 +7,8 @@ import 'package:window_manager/window_manager.dart';
 
 import '../sessions/session_coordinator.dart';
 import '../sessions/session_repository.dart';
+import '../preferences/mini_player_preferences.dart';
 import 'desktop_integration_ports.dart';
-import 'mini_player_preferences.dart';
 import 'mini_player_window_configuration.dart';
 
 class MiniPlayerWindow extends StatefulWidget {

@@ -1,6 +1,6 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../../app/theme_preference.dart';
+import '../preferences/theme_preference.dart';
 import 'local_database.dart';
 
 class SqliteThemePreferenceStore implements ThemePreferenceStore {

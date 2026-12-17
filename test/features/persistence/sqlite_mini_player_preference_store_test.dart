@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:do_right_now/features/desktop_integrations/mini_player_preferences.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/persistence/sqlite_mini_player_preference_store.dart';
+import 'package:do_right_now/features/preferences/mini_player_preferences.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

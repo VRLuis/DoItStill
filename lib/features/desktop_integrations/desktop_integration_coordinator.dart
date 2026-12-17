@@ -2,11 +2,11 @@ import 'dart:async';
 
 import '../sessions/session_coordinator.dart';
 import '../sessions/session_repository.dart';
+import '../preferences/global_shortcut_preference_store.dart';
+import '../preferences/mini_player_preference_store.dart';
+import '../preferences/mini_player_preferences.dart';
+import '../preferences/notification_preference_store.dart';
 import 'desktop_integration_ports.dart';
-import 'global_shortcut_preference_store.dart';
-import 'mini_player_preference_store.dart';
-import 'mini_player_preferences.dart';
-import 'notification_preference_store.dart';
 
 typedef DesktopActionHandler = Future<void> Function();
 

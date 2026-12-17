@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:do_right_now/app/theme_preference.dart';
+import 'package:do_right_now/features/preferences/theme_preference.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/persistence/sqlite_theme_preference_store.dart';
 import 'package:flutter_test/flutter_test.dart';

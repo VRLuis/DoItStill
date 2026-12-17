@@ -5,7 +5,7 @@ import 'package:do_right_now/features/desktop_integrations/unavailable_desktop_i
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
 import 'package:do_right_now/features/tasks/task_repository.dart';
-import 'package:do_right_now/app/theme_preference.dart';
+import 'package:do_right_now/features/preferences/theme_preference.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;

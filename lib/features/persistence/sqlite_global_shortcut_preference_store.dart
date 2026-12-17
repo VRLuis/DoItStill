@@ -1,6 +1,6 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../desktop_integrations/global_shortcut_preference_store.dart';
+import '../preferences/global_shortcut_preference_store.dart';
 import 'local_database.dart';
 
 class SqliteGlobalShortcutPreferenceStore

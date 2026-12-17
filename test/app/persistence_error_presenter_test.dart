@@ -1,4 +1,4 @@
-import 'package:do_right_now/app/persistence_error_presenter.dart';
+import 'package:do_right_now/presentation/persistence_error_presenter.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';

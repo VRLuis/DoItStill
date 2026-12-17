@@ -5,8 +5,8 @@ import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/services.dart';
 
 import '../sessions/session_coordinator.dart';
+import '../preferences/mini_player_preferences.dart';
 import 'desktop_integration_ports.dart';
-import 'mini_player_preferences.dart';
 import 'mini_player_window_configuration.dart';
 
 class DesktopMultiWindowMiniPlayerPort implements MiniPlayerPort {

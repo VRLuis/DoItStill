@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:do_right_now/features/desktop_integrations/desktop_integration_coordinator.dart';
 import 'package:do_right_now/features/desktop_integrations/desktop_integration_ports.dart';
-import 'package:do_right_now/features/desktop_integrations/global_shortcut_preference_store.dart';
-import 'package:do_right_now/features/desktop_integrations/mini_player_preference_store.dart';
-import 'package:do_right_now/features/desktop_integrations/mini_player_preferences.dart';
-import 'package:do_right_now/features/desktop_integrations/notification_preference_store.dart';
+import 'package:do_right_now/features/preferences/global_shortcut_preference_store.dart';
+import 'package:do_right_now/features/preferences/mini_player_preference_store.dart';
+import 'package:do_right_now/features/preferences/mini_player_preferences.dart';
+import 'package:do_right_now/features/preferences/notification_preference_store.dart';
 import 'package:do_right_now/features/sessions/session_coordinator.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
 import 'package:do_right_now/features/sessions/session_settings_repository.dart';

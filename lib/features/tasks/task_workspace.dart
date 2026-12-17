@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../app/persistence_error_presenter.dart';
+import '../../presentation/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
 import '../sessions/session_coordinator.dart';
 import '../sessions/session_panel.dart';
@@ -1090,7 +1090,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Widget _buildSessionControls(TaskRecord selectedTask) => SessionPanel(
-    selectedTask: selectedTask,
+    selectedTaskId: selectedTask.id,
     activeSession: _activeSession,
     recommendedNextMode: _recommendedNextMode,
     selectedSessionMode: _selectedSessionMode,

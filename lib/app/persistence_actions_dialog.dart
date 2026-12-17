@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../features/persistence/local_database.dart';
-import 'persistence_error_presenter.dart';
+import '../presentation/persistence_error_presenter.dart';
 
 Future<void> showPersistenceActionsDialog({
   required BuildContext context,

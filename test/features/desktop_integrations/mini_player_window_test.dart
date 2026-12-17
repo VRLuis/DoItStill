@@ -1,7 +1,7 @@
 import 'package:do_right_now/features/desktop_integrations/desktop_integration_ports.dart';
-import 'package:do_right_now/features/desktop_integrations/mini_player_preferences.dart';
 import 'package:do_right_now/features/desktop_integrations/mini_player_window.dart';
 import 'package:do_right_now/features/desktop_integrations/mini_player_window_configuration.dart';
+import 'package:do_right_now/features/preferences/mini_player_preferences.dart';
 import 'package:do_right_now/features/sessions/session_coordinator.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
 import 'package:flutter/material.dart';

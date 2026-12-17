@@ -3,15 +3,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../features/persistence/local_database.dart';
 import '../features/desktop_integrations/desktop_integration_coordinator.dart';
 import '../features/desktop_integrations/desktop_integration_ports.dart';
+import '../features/persistence/local_database.dart';
+import '../features/preferences/theme_preference.dart';
+import '../presentation/persistence_error_presenter.dart';
 import '../features/sessions/session_coordinator.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/tasks/task_workspace.dart';
 import 'persistence_actions_dialog.dart';
-import 'persistence_error_presenter.dart';
-import 'theme_preference.dart';
 
 class MainShell extends StatefulWidget {
   const MainShell({

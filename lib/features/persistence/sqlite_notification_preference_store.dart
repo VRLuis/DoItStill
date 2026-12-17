@@ -1,6 +1,6 @@
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-import '../desktop_integrations/notification_preference_store.dart';
+import '../preferences/notification_preference_store.dart';
 import 'local_database.dart';
 
 class SqliteNotificationPreferenceStore implements NotificationPreferenceStore {
