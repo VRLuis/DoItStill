@@ -46,6 +46,91 @@ void main() {
     expect(find.byKey(const Key('task-details-dialog')), findsNothing);
   });
 
+  testWidgets(
+    'creates a task from the bottom of Today with today as its due date',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final taskRepository = _MemoryTaskStore();
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      await taskRepository.createTask(
+        title: 'Existing today task',
+        dueDate: today,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+              section: TaskWorkspaceSection.today,
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, find.text('Existing today task'));
+      final createTaskButton = find.byKey(const Key('task-list-create-task'));
+      await tester.ensureVisible(createTaskButton);
+      expect(
+        tester.getTopLeft(createTaskButton).dy,
+        greaterThan(tester.getTopLeft(find.text('Existing today task')).dy),
+      );
+      await tester.tap(createTaskButton);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('create-task-title-field')),
+        'Draft agenda',
+      );
+      await tester.tap(find.text('Create'));
+      await _pumpUntil(tester, find.text('Draft agenda'));
+
+      final createdTask = taskRepository.tasks.singleWhere(
+        (task) => task.title == 'Draft agenda',
+      );
+      expect(createdTask.dueDate, today);
+    },
+  );
+
+  testWidgets('creates a project-list task in its first board section', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final project = await taskRepository.createProject(name: 'Inline project');
+    final firstSection = (await taskRepository.getProjectSections(project.id))
+        .first;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-list-create-task')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('create-task-title-field')),
+      'Project task',
+    );
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.text('Project task'));
+
+    final createdTask = taskRepository.tasks.single;
+    expect(createdTask.projectId, project.id);
+    expect(createdTask.projectSectionId, firstSection.id);
+  });
+
   testWidgets('task, note, and session actions are usable from the workspace', (
     tester,
   ) async {
@@ -230,6 +315,146 @@ void main() {
     );
   });
 
+  testWidgets('deletes a project-board task from its actions menu', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final project = await taskRepository.createProject(name: 'Board project');
+    final section = (await taskRepository.getProjectSections(project.id)).first;
+    final task = await taskRepository.createTask(
+      title: 'Delete board task',
+      projectId: project.id,
+      projectSectionId: section.id,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kanban'));
+    await tester.pumpAndSettle();
+
+    final taskActions = find.byKey(Key('task-actions-menu-${task.id}'));
+    await tester.ensureVisible(taskActions);
+    await tester.tap(taskActions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('task-delete-action-${task.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete task permanently?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('task-delete-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(await taskRepository.getTask(task.id), isNull);
+    expect(find.text('Delete board task'), findsNothing);
+  });
+
+  testWidgets('manages project sections and safely deletes a project', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final project = await taskRepository.createProject(name: 'Project to keep');
+    final sections = await taskRepository.getProjectSections(project.id);
+    final task = await taskRepository.createTask(
+      title: 'Keep this project task',
+      note: 'Keep these notes.',
+      projectId: project.id,
+      projectSectionId: sections.first.id,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kanban'));
+    await tester.pumpAndSettle();
+
+    final sectionActions = find.byKey(
+      Key('project-section-actions-${sections.first.id}'),
+    );
+    await tester.tap(sectionActions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename section'));
+    await tester.pumpAndSettle();
+    final renameField = find.byKey(
+      Key('project-section-rename-field-${sections.first.id}'),
+    );
+    await tester.enterText(renameField, 'Planning');
+    await tester.tap(
+      find.byKey(Key('project-section-rename-submit-${sections.first.id}')),
+    );
+    await _pumpUntil(tester, find.text('Planning'));
+    expect(
+      (await taskRepository.getTask(task.id))?.projectSectionName,
+      'Planning',
+    );
+
+    await tester.ensureVisible(sectionActions);
+    await tester.pumpAndSettle();
+    await tester.tap(sectionActions);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete section'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(Key('project-section-move-target-${sections.first.id}')),
+      findsOneWidget,
+    );
+    await tester.tap(
+      find.byKey(Key('project-section-delete-confirm-${sections.first.id}')),
+    );
+    await _pumpUntil(tester, find.text('Keep this project task'));
+    final reassignedTask = (await taskRepository.getTask(task.id))!;
+    expect(reassignedTask.projectSectionId, sections[1].id);
+    expect(reassignedTask.projectSectionName, sections[1].name);
+    expect(
+      taskRepository.projectSections.any(
+        (section) => section.id == sections.first.id,
+      ),
+      isFalse,
+    );
+
+    final projectsBackButton = find.byKey(const Key('projects-back-button'));
+    await tester.ensureVisible(projectsBackButton);
+    await tester.pumpAndSettle();
+    await tester.tap(projectsBackButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('project-actions-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete project'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('project-delete-confirm-${project.id}')));
+    await _pumpUntil(tester, find.textContaining('No projects yet'));
+
+    expect(taskRepository.projects, isEmpty);
+    final preservedTask = (await taskRepository.getTask(task.id))!;
+    expect(preservedTask.projectId, isNull);
+    expect(preservedTask.projectSectionId, isNull);
+    expect(preservedTask.note, 'Keep these notes.');
+  });
+
   testWidgets('quick play starts and focuses the same task session', (
     tester,
   ) async {
@@ -266,10 +491,15 @@ void main() {
     await tester.pumpAndSettle();
     final firstSession = sessionRepository.getSessions(1).single;
     expect(firstSession.status, SessionStatus.running);
+    expect(find.text('Started Quick play task.'), findsOneWidget);
 
     await tester.tap(quickPlayButton);
     await tester.pumpAndSettle();
 
+    expect(
+      find.text('Timer already running for Quick play task.'),
+      findsOneWidget,
+    );
     expect(sessionRepository.getSessions(1), hasLength(1));
     expect(sessionRepository.activeSession?.id, firstSession.id);
     expect(sessionRepository.activeSession?.taskId, 1);
@@ -329,6 +559,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(sessionRepository.activeSession?.taskId, 1);
     semantics.dispose();
+  });
+
+  testWidgets('quick play reports when its task session is paused', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.add(
+        const TaskRecord(
+          id: 1,
+          title: 'Paused quick play task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.medium,
+          note: '',
+          isArchived: false,
+        ),
+      );
+    final sessionRepository = _MemorySessionStore();
+    final pausedSession = await sessionRepository.startSession(
+      taskId: 1,
+      taskTitle: 'Paused quick play task',
+      mode: SessionMode.stopwatch,
+    );
+    await sessionRepository.pauseSession(pausedSession.id);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(sessionRepository),
+          ),
+        ),
+      ),
+    );
+    final quickPlayButton = find.byKey(const Key('task-quick-play-1'));
+    await _pumpUntil(tester, quickPlayButton);
+
+    await tester.tap(quickPlayButton);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('A session for Paused quick play task is paused.'),
+      findsOneWidget,
+    );
+    expect(sessionRepository.activeSession?.status, SessionStatus.paused);
   });
 
   testWidgets('quick play respects paused cross-task confirmation', (
@@ -958,6 +1236,70 @@ void main() {
     expect(find.text('Delete permanently'), findsOneWidget);
   });
 
+  testWidgets('permanently deletes a completed task from its details', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final completedTask = await taskRepository.createTask(
+      title: 'Remove completed task',
+    );
+    await taskRepository.updateTask(completedTask.id, statusId: 3);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Remove completed task'));
+    await tester.tap(find.text('Remove completed task').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-actions-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete permanently'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-delete-confirm')));
+    await _pumpUntil(tester, find.textContaining('No inbox tasks yet'));
+    await tester.pumpAndSettle();
+
+    expect(await taskRepository.getTask(completedTask.id), isNull);
+    expect(find.byKey(const Key('task-details-dialog')), findsNothing);
+  });
+
+  testWidgets('deletes a task from its list actions menu', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final task = await taskRepository.createTask(title: 'Delete list task');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Delete list task'));
+    await tester.tap(find.byKey(Key('task-actions-menu-${task.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('task-delete-action-${task.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete task permanently?'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('task-delete-confirm')));
+    await _pumpUntil(tester, find.textContaining('No inbox tasks yet'));
+
+    expect(await taskRepository.getTask(task.id), isNull);
+  });
+
   testWidgets('shows a safe banner when a task read fails', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -1205,9 +1547,7 @@ void main() {
     expect(find.text('Due upcoming'), findsNothing);
   });
 
-  testWidgets('Inbox empty state leaves task creation to the sidebar', (
-    tester,
-  ) async {
+  testWidgets('Inbox empty state offers inline task creation', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore()
@@ -1247,13 +1587,14 @@ void main() {
     );
     await _pumpUntil(
       tester,
-      find.text('No inbox tasks yet. Use the + button to create one.'),
+      find.text('No inbox tasks yet. Add one below or use the + button.'),
     );
 
     expect(find.text('Completed task'), findsNothing);
     expect(find.text('Project task'), findsNothing);
     expect(find.byKey(const Key('inbox-empty-create-task')), findsNothing);
     expect(find.text('Create task'), findsNothing);
+    expect(find.text('Add task'), findsOneWidget);
     expect(taskRepository.tasks, hasLength(2));
   });
 
@@ -1794,6 +2135,34 @@ class _MemoryTaskStore implements TaskStore {
       _projectForName(name.trim(), createIfMissing: true);
 
   @override
+  Future<void> deleteProject(int projectId) async {
+    _throwWriteError();
+    final project = projects.where((item) => item.id == projectId).firstOrNull;
+    if (project == null) {
+      throw StateError('The selected project no longer exists.');
+    }
+    projects.removeWhere((item) => item.id == projectId);
+    projectSections.removeWhere((section) => section.projectId == projectId);
+    for (var index = 0; index < tasks.length; index++) {
+      final task = tasks[index];
+      if (task.projectId == projectId) {
+        tasks[index] = TaskRecord(
+          id: task.id,
+          title: task.title,
+          statusId: task.statusId,
+          statusName: task.statusName,
+          priority: task.priority,
+          note: task.note,
+          isArchived: task.isArchived,
+          dueDate: task.dueDate,
+          reminderAt: task.reminderAt,
+          tags: task.tags,
+        );
+      }
+    }
+  }
+
+  @override
   Future<List<ProjectSectionRecord>> getProjectSections(int projectId) async =>
       _sectionsFor(projectId);
 
@@ -1819,6 +2188,115 @@ class _MemoryTaskStore implements TaskStore {
     );
     projectSections.add(section);
     return section;
+  }
+
+  @override
+  Future<void> updateProjectSection(
+    int sectionId, {
+    required String name,
+  }) async {
+    _throwWriteError();
+    final index = projectSections.indexWhere(
+      (section) => section.id == sectionId,
+    );
+    if (index < 0) {
+      throw StateError('The selected project section no longer exists.');
+    }
+    final section = projectSections[index];
+    final normalizedName = name.trim();
+    if (projectSections.any(
+      (candidate) =>
+          candidate.projectId == section.projectId &&
+          candidate.id != sectionId &&
+          candidate.name.toLowerCase() == normalizedName.toLowerCase(),
+    )) {
+      throw StateError('A section with this name already exists.');
+    }
+    projectSections[index] = ProjectSectionRecord(
+      id: section.id,
+      projectId: section.projectId,
+      name: normalizedName,
+      sortOrder: section.sortOrder,
+    );
+    for (var taskIndex = 0; taskIndex < tasks.length; taskIndex++) {
+      final task = tasks[taskIndex];
+      if (task.projectSectionId == sectionId) {
+        tasks[taskIndex] = TaskRecord(
+          id: task.id,
+          title: task.title,
+          statusId: task.statusId,
+          statusName: task.statusName,
+          priority: task.priority,
+          note: task.note,
+          isArchived: task.isArchived,
+          dueDate: task.dueDate,
+          reminderAt: task.reminderAt,
+          projectId: task.projectId,
+          projectName: task.projectName,
+          projectSectionId: sectionId,
+          projectSectionName: normalizedName,
+          tags: task.tags,
+        );
+      }
+    }
+  }
+
+  @override
+  Future<void> deleteProjectSection(
+    int sectionId, {
+    int? moveTasksToSectionId,
+  }) async {
+    _throwWriteError();
+    final section = projectSections
+        .where((candidate) => candidate.id == sectionId)
+        .firstOrNull;
+    if (section == null) {
+      throw StateError('The selected project section no longer exists.');
+    }
+    final destination = moveTasksToSectionId == null
+        ? null
+        : projectSections
+              .where(
+                (candidate) =>
+                    candidate.id == moveTasksToSectionId &&
+                    candidate.projectId == section.projectId,
+              )
+              .firstOrNull;
+    if (moveTasksToSectionId != null && destination == null) {
+      throw ArgumentError(
+        'Tasks can only be moved to another section in this project.',
+      );
+    }
+    final assignedTasks = tasks
+        .where((task) => task.projectSectionId == sectionId)
+        .toList(growable: false);
+    if (assignedTasks.isNotEmpty && destination == null) {
+      throw StateError('Move this section’s tasks before deleting it.');
+    }
+    if (destination != null) {
+      for (var index = 0; index < tasks.length; index++) {
+        final task = tasks[index];
+        if (task.projectSectionId == sectionId) {
+          tasks[index] = TaskRecord(
+            id: task.id,
+            title: task.title,
+            statusId: task.statusId,
+            statusName: task.statusName,
+            priority: task.priority,
+            note: task.note,
+            isArchived: task.isArchived,
+            dueDate: task.dueDate,
+            reminderAt: task.reminderAt,
+            projectId: task.projectId,
+            projectName: task.projectName,
+            projectSectionId: destination.id,
+            projectSectionName: destination.name,
+            tags: task.tags,
+          );
+        }
+      }
+    }
+    projectSections.removeWhere((candidate) => candidate.id == sectionId);
   }
 
   ProjectRecord _projectForName(String name, {bool createIfMissing = true}) {

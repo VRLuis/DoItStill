@@ -366,10 +366,26 @@ ThemeData _buildTheme(Brightness brightness) {
     brightness: brightness,
   );
   final appSurface = isDark ? const Color(0xFF1B2421) : const Color(0xFFFBFAF7);
+  const buttonStyle = ButtonStyle(
+    mouseCursor: WidgetStateMouseCursor.clickable,
+  );
 
   return ThemeData(
     colorScheme: colorScheme,
     useMaterial3: true,
+    textButtonTheme: TextButtonThemeData(style: buttonStyle),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: buttonStyle),
+    elevatedButtonTheme: ElevatedButtonThemeData(style: buttonStyle),
+    iconButtonTheme: IconButtonThemeData(style: buttonStyle),
+    checkboxTheme: const CheckboxThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+    ),
+    switchTheme: const SwitchThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+    ),
+    listTileTheme: const ListTileThemeData(
+      mouseCursor: WidgetStateMouseCursor.clickable,
+    ),
     scaffoldBackgroundColor: isDark
         ? const Color(0xFF141B19)
         : const Color(0xFFF3F2ED),
@@ -430,7 +446,7 @@ ThemeData _buildTheme(Brightness brightness) {
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 44),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
+      ).copyWith(mouseCursor: buttonStyle.mouseCursor),
     ),
     cardTheme: CardThemeData(
       color: appSurface,

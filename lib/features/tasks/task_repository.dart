@@ -147,12 +147,18 @@ abstract interface class TaskStore {
 
   Future<ProjectRecord> createProject({required String name});
 
+  Future<void> deleteProject(int projectId);
+
   Future<List<ProjectSectionRecord>> getProjectSections(int projectId);
 
   Future<ProjectSectionRecord> createProjectSection({
     required int projectId,
     required String name,
   });
+
+  Future<void> updateProjectSection(int sectionId, {required String name});
+
+  Future<void> deleteProjectSection(int sectionId, {int? moveTasksToSectionId});
 
   Future<List<TaskStatus>> getStatuses();
 
@@ -258,6 +264,44 @@ class TaskRepository implements TaskStore {
   }
 
   @override
+  Future<void> deleteProject(int projectId) async {
+    final deleted = await _localDatabase.write<bool>(_database, (
+      transaction,
+    ) async {
+      final projects = await transaction.query(
+        'projects',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [projectId],
+        limit: 1,
+      );
+      if (projects.isEmpty) {
+        return false;
+      }
+
+      await transaction.update(
+        'tasks',
+        {
+          'project_id': null,
+          'project_section_id': null,
+          'updated_at': _clock().toUtc().toIso8601String(),
+        },
+        where: 'project_id = ?',
+        whereArgs: [projectId],
+      );
+      return await transaction.delete(
+            'projects',
+            where: 'id = ?',
+            whereArgs: [projectId],
+          ) >
+          0;
+    });
+    if (!deleted) {
+      throw StateError('The selected project no longer exists.');
+    }
+  }
+
+  @override
   Future<List<ProjectSectionRecord>> getProjectSections(int projectId) =>
       _localDatabase.read(_database, (executor) async {
         final rows = await executor.query(
@@ -322,6 +366,107 @@ class TaskRepository implements TaskStore {
         projectId: projectId,
         name: trimmedName,
         sortOrder: sortOrder,
+      );
+    });
+  }
+
+  @override
+  Future<void> updateProjectSection(int sectionId, {required String name}) {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Section name cannot be blank.');
+    }
+    return _localDatabase.write<void>(_database, (transaction) async {
+      final sections = await transaction.query(
+        'project_sections',
+        columns: ['project_id'],
+        where: 'id = ?',
+        whereArgs: [sectionId],
+        limit: 1,
+      );
+      if (sections.isEmpty) {
+        throw StateError('The selected project section no longer exists.');
+      }
+      final projectId = sections.single['project_id']! as int;
+      final duplicates = await transaction.query(
+        'project_sections',
+        columns: ['id'],
+        where: 'project_id = ? AND name = ? COLLATE NOCASE AND id != ?',
+        whereArgs: [projectId, trimmedName, sectionId],
+        limit: 1,
+      );
+      if (duplicates.isNotEmpty) {
+        throw StateError('A section with this name already exists.');
+      }
+      await transaction.update(
+        'project_sections',
+        {'name': trimmedName},
+        where: 'id = ?',
+        whereArgs: [sectionId],
+      );
+    });
+  }
+
+  @override
+  Future<void> deleteProjectSection(
+    int sectionId, {
+    int? moveTasksToSectionId,
+  }) async {
+    await _localDatabase.write<void>(_database, (transaction) async {
+      final sections = await transaction.query(
+        'project_sections',
+        columns: ['project_id'],
+        where: 'id = ?',
+        whereArgs: [sectionId],
+        limit: 1,
+      );
+      if (sections.isEmpty) {
+        throw StateError('The selected project section no longer exists.');
+      }
+      final projectId = sections.single['project_id']! as int;
+      if (moveTasksToSectionId == sectionId) {
+        throw ArgumentError('Choose a different section for these tasks.');
+      }
+      if (moveTasksToSectionId != null) {
+        final destinationSections = await transaction.query(
+          'project_sections',
+          columns: ['id'],
+          where: 'id = ? AND project_id = ?',
+          whereArgs: [moveTasksToSectionId, projectId],
+          limit: 1,
+        );
+        if (destinationSections.isEmpty) {
+          throw ArgumentError(
+            'Tasks can only be moved to another section in this project.',
+          );
+        }
+      }
+
+      final assignedTasks = await transaction.query(
+        'tasks',
+        columns: ['id'],
+        where: 'project_section_id = ?',
+        whereArgs: [sectionId],
+        limit: 1,
+      );
+      if (assignedTasks.isNotEmpty && moveTasksToSectionId == null) {
+        throw StateError('Move this section’s tasks before deleting it.');
+      }
+      if (moveTasksToSectionId != null) {
+        await transaction.update(
+          'tasks',
+          {
+            'project_section_id': moveTasksToSectionId,
+            'updated_at': _clock().toUtc().toIso8601String(),
+          },
+          where: 'project_section_id = ?',
+          whereArgs: [sectionId],
+        );
+      }
+      await transaction.delete(
+        'project_sections',
+        where: 'id = ?',
+        whereArgs: [sectionId],
       );
     });
   }

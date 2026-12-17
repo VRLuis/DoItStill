@@ -638,9 +638,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (!await _flushNoteBeforeLeaving()) {
       return;
     }
+    final now = DateTime.now();
     final parsedTitle = const TaskTitleShortcutParser().parse(
       title,
-      now: DateTime.now(),
+      now: now,
       existingProjects: _projectNames,
     );
     if (parsedTitle.title.isEmpty) {
@@ -650,8 +651,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     try {
       final task = await widget.taskRepository.createTask(
         title: parsedTitle.title,
-        priority: parsedTitle.priority ?? TaskPriority.medium,
-        dueDate: parsedTitle.dueDate,
+        priority:
+            parsedTitle.priority ??
+            (widget.section == TaskWorkspaceSection.highPriority ||
+                    _taskListFilter == TaskListFilter.highPriority
+                ? TaskPriority.high
+                : TaskPriority.medium),
+        dueDate: parsedTitle.dueDate ?? _defaultDueDateForCurrentSection(now),
         projectName: projectId == null ? parsedTitle.projectName : null,
         projectId: projectId,
         projectSectionId: projectSectionId,
@@ -665,6 +671,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     } on StateError catch (error) {
       _showMessage(error.message.toString());
     }
+  }
+
+  DateTime? _defaultDueDateForCurrentSection(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    if (widget.section == TaskWorkspaceSection.today ||
+        _taskListFilter == TaskListFilter.today) {
+      return today;
+    }
+    if (_taskListFilter == TaskListFilter.upcoming) {
+      return today.add(const Duration(days: 1));
+    }
+    return null;
   }
 
   Future<void> _createProject(String name) async {
@@ -711,6 +729,26 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       );
     });
   }
+
+  Future<void> _renameProjectSection(
+    ProjectSectionRecord section,
+    String name,
+  ) => _runWrite(
+    () => widget.taskRepository.updateProjectSection(section.id, name: name),
+  );
+
+  Future<void> _deleteProjectSection(
+    ProjectSectionRecord section,
+    int? moveTasksToSectionId,
+  ) => _runWrite(
+    () => widget.taskRepository.deleteProjectSection(
+      section.id,
+      moveTasksToSectionId: moveTasksToSectionId,
+    ),
+  );
+
+  Future<void> _deleteProject(ProjectRecord project) =>
+      _runWrite(() => widget.taskRepository.deleteProject(project.id));
 
   Future<void> _selectProject(ProjectRecord project) async {
     if (_selectedProjectId == project.id ||
@@ -771,6 +809,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
               tasks: _visibleTasks,
               selectedTaskId: _selectedTaskId,
               onCreateSection: _createProjectSection,
+              onRenameSection: _renameProjectSection,
+              onDeleteSection: _deleteProjectSection,
               onCreateTask: (section) => _createTask(
                 projectId: project.id,
                 projectSectionId: section.id,
@@ -778,6 +818,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
               onTaskSelected: _openTaskDetails,
               onTaskCompletionChanged: _toggleTaskCompletion,
               onTaskMoved: _moveTaskToProjectSection,
+              onDeleteTask: _deleteTask,
             ),
             maxWidth: 1440,
           );
@@ -797,6 +838,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           onProjectBack: _returnToProjectList,
           onViewChanged: _setProjectView,
           onCreateProject: _createProject,
+          onDeleteProject: _deleteProject,
           onRetryLoad: _load,
         ),
       ),
@@ -954,9 +996,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   Future<void> _deleteSelectedTask() async {
     final task = _selectedTask;
-    if (task == null) {
-      return;
+    if (task != null) {
+      await _deleteTask(task);
     }
+  }
+
+  Future<void> _deleteTask(TaskRecord task) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -971,21 +1016,19 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            key: const Key('task-delete-confirm'),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
-    if (confirmed == true) {
-      if (!await _flushNoteBeforeLeaving()) {
-        return;
-      }
+    if (confirmed == true && mounted) {
       await _runWrite(() => widget.taskRepository.deleteTask(task.id));
     }
   }
 
-  Future<void> _startSession(TaskRecord? task) async {
+  Future<void> _startSession(TaskRecord? task, {String? successMessage}) async {
     final activeSession = _activeSession;
     if (activeSession?.status == SessionStatus.running) {
       _showMessage(
@@ -1039,6 +1082,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         targetSeconds: targetSeconds,
       );
       _recommendedNextMode = null;
+      if (successMessage != null) {
+        _showMessage(successMessage);
+      }
     });
   }
 
@@ -1048,10 +1094,16 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       return;
     }
 
-    if (_activeSession?.taskId == task.id) {
+    final activeSession = _activeSession;
+    if (activeSession != null && activeSession.taskId == task.id) {
+      _showMessage(
+        activeSession.status == SessionStatus.running
+            ? 'Timer already running for ${task.title}.'
+            : 'A session for ${task.title} is paused.',
+      );
       return;
     }
-    await _startSession(task);
+    await _startSession(task, successMessage: 'Started ${task.title}.');
   }
 
   Future<void> _toggleTaskCompletion(TaskRecord task, bool isCompleted) async {
@@ -1398,6 +1450,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     onTaskSelected: _openTaskDetails,
     onQuickPlay: _quickPlayTask,
     onTaskCompletionChanged: _toggleTaskCompletion,
+    onDeleteTask: _deleteTask,
+    onCreateTask: () => _createTask(
+      projectId: projectList ? _selectedProjectId : null,
+      projectSectionId: projectList && _projectSections.isNotEmpty
+          ? _projectSections.first.id
+          : null,
+    ),
     onRetryLoad: _load,
   );
 
@@ -1607,6 +1666,7 @@ class _CreateTaskDialogState extends State<_CreateTaskDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
+            key: const Key('create-task-title-field'),
             autofocus: true,
             controller: _controller,
             decoration: const InputDecoration(labelText: 'Task title'),

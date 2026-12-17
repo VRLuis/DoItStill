@@ -516,9 +516,21 @@ class _MainShellState extends State<MainShell> {
                   destinations: [
                     for (final item in _destinations)
                       NavigationRailDestination(
-                        icon: Icon(item.icon),
-                        selectedIcon: Icon(item.selectedIcon),
-                        label: Text(item.label),
+                        icon: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: Icon(item.icon),
+                        ),
+                        selectedIcon: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: Icon(item.selectedIcon),
+                        ),
+                        label: MouseRegion(
+                          key: Key(
+                            'navigation-destination-cursor-${item.label}',
+                          ),
+                          cursor: SystemMouseCursors.click,
+                          child: Text(item.label),
+                        ),
                       ),
                   ],
                 ),
@@ -569,8 +581,14 @@ class _MainShellState extends State<MainShell> {
                   destinations: [
                     for (final item in _destinations)
                       NavigationDestination(
-                        icon: Icon(item.icon),
-                        selectedIcon: Icon(item.selectedIcon),
+                        icon: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: Icon(item.icon),
+                        ),
+                        selectedIcon: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: Icon(item.selectedIcon),
+                        ),
                         label: item.label,
                       ),
                   ],

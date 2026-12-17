@@ -4,6 +4,12 @@ import 'task_repository.dart';
 
 enum ProjectWorkspaceView { list, kanban }
 
+enum _ProjectAction { delete }
+
+enum _ProjectSectionAction { rename, delete }
+
+enum _ProjectTaskAction { delete }
+
 class ProjectWorkspacePane extends StatelessWidget {
   const ProjectWorkspacePane({
     required this.projects,
@@ -17,6 +23,7 @@ class ProjectWorkspacePane extends StatelessWidget {
     required this.onProjectBack,
     required this.onViewChanged,
     required this.onCreateProject,
+    required this.onDeleteProject,
     required this.onRetryLoad,
     super.key,
   });
@@ -32,6 +39,7 @@ class ProjectWorkspacePane extends StatelessWidget {
   final VoidCallback onProjectBack;
   final ValueChanged<ProjectWorkspaceView> onViewChanged;
   final ValueChanged<String> onCreateProject;
+  final ValueChanged<ProjectRecord> onDeleteProject;
   final VoidCallback onRetryLoad;
 
   @override
@@ -194,7 +202,23 @@ class ProjectWorkspacePane extends StatelessWidget {
             ),
             title: Text(project.name),
             subtitle: const Text('Open project workspace'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: PopupMenuButton<_ProjectAction>(
+              key: Key('project-actions-${project.id}'),
+              tooltip: 'Project actions',
+              onSelected: (action) {
+                switch (action) {
+                  case _ProjectAction.delete:
+                    _requestProjectDeletion(context, project);
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  key: Key('project-delete-action-${project.id}'),
+                  value: _ProjectAction.delete,
+                  child: const Text('Delete project'),
+                ),
+              ],
+            ),
             onTap: () => onProjectSelected(project),
           ),
         );
@@ -215,6 +239,36 @@ class ProjectWorkspacePane extends StatelessWidget {
       onCreateProject(name);
     }
   }
+
+  Future<void> _requestProjectDeletion(
+    BuildContext context,
+    ProjectRecord project,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete project?'),
+        content: Text(
+          '“${project.name}” and its board sections will be removed. Its tasks '
+          'will stay in Inbox with their notes and focus-session history.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: Key('project-delete-confirm-${project.id}'),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Delete project'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      onDeleteProject(project);
+    }
+  }
 }
 
 class ProjectKanbanBoard extends StatelessWidget {
@@ -224,10 +278,13 @@ class ProjectKanbanBoard extends StatelessWidget {
     required this.tasks,
     required this.selectedTaskId,
     required this.onCreateSection,
+    required this.onRenameSection,
+    required this.onDeleteSection,
     required this.onCreateTask,
     required this.onTaskSelected,
     required this.onTaskCompletionChanged,
     required this.onTaskMoved,
+    required this.onDeleteTask,
     super.key,
   });
 
@@ -236,10 +293,13 @@ class ProjectKanbanBoard extends StatelessWidget {
   final List<TaskRecord> tasks;
   final int? selectedTaskId;
   final ValueChanged<String> onCreateSection;
+  final Future<void> Function(ProjectSectionRecord, String) onRenameSection;
+  final Future<void> Function(ProjectSectionRecord, int?) onDeleteSection;
   final ValueChanged<ProjectSectionRecord> onCreateTask;
   final ValueChanged<TaskRecord> onTaskSelected;
   final void Function(TaskRecord, bool) onTaskCompletionChanged;
   final void Function(TaskRecord, ProjectSectionRecord) onTaskMoved;
+  final ValueChanged<TaskRecord> onDeleteTask;
 
   @override
   Widget build(BuildContext context) {
@@ -337,12 +397,50 @@ class ProjectKanbanBoard extends StatelessWidget {
                         ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                 ),
+                if (section != null)
+                  IconButton(
+                    key: Key('project-section-create-task-${section.id}'),
+                    tooltip: 'Add task to $sectionName',
+                    onPressed: () => onCreateTask(section),
+                    icon: const Icon(Icons.add_rounded),
+                  ),
                 const SizedBox(width: 8),
                 Text(
                   '${sectionTasks.length}',
                   style: Theme.of(context).textTheme.labelMedium
                       ?.copyWith(color: colorScheme.onSurfaceVariant),
                 ),
+                if (section != null) ...[
+                  const SizedBox(width: 4),
+                  PopupMenuButton<_ProjectSectionAction>(
+                    key: Key('project-section-actions-${section.id}'),
+                    tooltip: 'Section actions',
+                    onSelected: (action) {
+                      switch (action) {
+                        case _ProjectSectionAction.rename:
+                          _requestSectionRename(context, section);
+                        case _ProjectSectionAction.delete:
+                          _requestSectionDeletion(
+                            context,
+                            section,
+                            sectionTasks,
+                          );
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        key: Key('project-section-rename-${section.id}'),
+                        value: _ProjectSectionAction.rename,
+                        child: const Text('Rename section'),
+                      ),
+                      PopupMenuItem(
+                        key: Key('project-section-delete-${section.id}'),
+                        value: _ProjectSectionAction.delete,
+                        child: const Text('Delete section'),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
@@ -365,17 +463,6 @@ class ProjectKanbanBoard extends StatelessWidget {
                         _buildTaskCard(context, sectionTasks[index]),
                   ),
           ),
-          if (section != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-              child: TextButton.icon(
-                key: Key('project-section-create-task-${section.id}'),
-                onPressed: () => onCreateTask(section),
-                icon: const Icon(Icons.add),
-                label: const Text('Add task'),
-                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
-              ),
-            ),
         ],
       ),
     );
@@ -441,6 +528,7 @@ class ProjectKanbanBoard extends StatelessWidget {
         child: InkWell(
           key: Key('project-task-card-${task.id}'),
           borderRadius: BorderRadius.circular(12),
+          mouseCursor: WidgetStateMouseCursor.clickable,
           onTap: () => onTaskSelected(task),
           child: Padding(
             padding: const EdgeInsets.all(10),
@@ -504,21 +592,32 @@ class ProjectKanbanBoard extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (sections.length > 1)
-                  PopupMenuButton<ProjectSectionRecord>(
-                    key: Key('project-task-move-${task.id}'),
-                    tooltip: 'Move task to another section',
-                    icon: const Icon(Icons.more_vert),
-                    onSelected: (section) => onTaskMoved(task, section),
-                    itemBuilder: (context) => [
+                PopupMenuButton<Object>(
+                  key: Key('task-actions-menu-${task.id}'),
+                  tooltip: 'Task actions for ${task.title}',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: (action) {
+                    if (action is ProjectSectionRecord) {
+                      onTaskMoved(task, action);
+                    } else if (action == _ProjectTaskAction.delete) {
+                      onDeleteTask(task);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    if (sections.length > 1)
                       for (final section in sections)
                         if (section.id != task.projectSectionId)
-                          PopupMenuItem(
+                          PopupMenuItem<Object>(
                             value: section,
                             child: Text('Move to ${section.name}'),
                           ),
-                    ],
-                  ),
+                    PopupMenuItem<Object>(
+                      key: Key('task-delete-action-${task.id}'),
+                      value: _ProjectTaskAction.delete,
+                      child: const Text('Delete task'),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -550,6 +649,114 @@ class ProjectKanbanBoard extends StatelessWidget {
       onCreateSection(name);
     }
   }
+
+  Future<void> _requestSectionRename(
+    BuildContext context,
+    ProjectSectionRecord section,
+  ) async {
+    final name = await _showNameDialog(
+      context,
+      title: 'Rename board section',
+      fieldLabel: 'Section name',
+      fieldKey: Key('project-section-rename-field-${section.id}'),
+      submitLabel: 'Save section',
+      submitKey: Key('project-section-rename-submit-${section.id}'),
+      initialValue: section.name,
+    );
+    if (name != null) {
+      await onRenameSection(section, name);
+    }
+  }
+
+  Future<void> _requestSectionDeletion(
+    BuildContext context,
+    ProjectSectionRecord section,
+    List<TaskRecord> sectionTasks,
+  ) async {
+    final otherSections = sections
+        .where((candidate) => candidate.id != section.id)
+        .toList(growable: false);
+    if (sectionTasks.isNotEmpty && otherSections.isEmpty) {
+      await showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Move the tasks first'),
+          content: const Text(
+            'Create another board section so these tasks have a place to go.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+
+    var destinationSectionId = otherSections.isEmpty
+        ? null
+        : otherSections.first.id;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Delete board section?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                sectionTasks.isEmpty
+                    ? '“${section.name}” is empty and will be removed.'
+                    : '${sectionTasks.length} ${sectionTasks.length == 1 ? 'task' : 'tasks'} '
+                          'will move to another section before “${section.name}” is removed.',
+              ),
+              if (sectionTasks.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                DropdownButtonFormField<int>(
+                  key: Key('project-section-move-target-${section.id}'),
+                  initialValue: destinationSectionId,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Move tasks to'),
+                  items: [
+                    for (final otherSection in otherSections)
+                      DropdownMenuItem(
+                        value: otherSection.id,
+                        child: Text(otherSection.name),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) {
+                      setDialogState(() => destinationSectionId = value);
+                    }
+                  },
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              key: Key('project-section-delete-confirm-${section.id}'),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Delete section'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed == true) {
+      await onDeleteSection(
+        section,
+        sectionTasks.isEmpty ? null : destinationSectionId,
+      );
+    }
+  }
 }
 
 Future<String?> _showNameDialog(
@@ -559,6 +766,7 @@ Future<String?> _showNameDialog(
   required Key fieldKey,
   required String submitLabel,
   required Key submitKey,
+  String initialValue = '',
 }) => showDialog<String>(
   context: context,
   builder: (context) => _NameDialog(
@@ -567,6 +775,7 @@ Future<String?> _showNameDialog(
     fieldKey: fieldKey,
     submitLabel: submitLabel,
     submitKey: submitKey,
+    initialValue: initialValue,
   ),
 );
 
@@ -577,6 +786,7 @@ class _NameDialog extends StatefulWidget {
     required this.fieldKey,
     required this.submitLabel,
     required this.submitKey,
+    required this.initialValue,
   });
 
   final String title;
@@ -584,13 +794,14 @@ class _NameDialog extends StatefulWidget {
   final Key fieldKey;
   final String submitLabel;
   final Key submitKey;
+  final String initialValue;
 
   @override
   State<_NameDialog> createState() => _NameDialogState();
 }
 
 class _NameDialogState extends State<_NameDialog> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initialValue);
 
   @override
   void dispose() {

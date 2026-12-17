@@ -9,21 +9,27 @@
 - Create, select, edit, and delete tasks.
 - Associate a note with each task and edit it with basic Markdown formatting: checklists, bold text, and code blocks.
 - Allow assigning a priority, due date, reminder, and tags or project.
-- Allow creating projects independently of tasks and managing tasks in project-specific board sections.
+- Allow creating projects independently of tasks, managing tasks in project-specific board sections, renaming or deleting sections, and deleting projects.
 - Interpret task-title shortcuts for due dates (`Today`, `Tomorrow`, or a future
   day and month), priority (`p1`–`p3`), and project (`#project_name`).
 - Allow organizing tasks by priority and date, and distinguishing tasks due today from upcoming tasks.
 - Allow completing or reopening a task from its list row without opening its details.
+- Provide a task-card actions menu for quick permanent deletion, with confirmation.
+- Provide an inline task-creation action after the task list in each task section.
 
 ## Acceptance Criteria
 
 - A task can be created, modified, selected, and deleted from the interface.
+- A task can be permanently deleted from its task-card actions menu after confirmation.
+- Creating a task from Today defaults its due date to today; filtered task views preserve their section context.
 - Selecting a task displays its note and metadata; when switching tasks, each note remains associated with the correct task.
 - The specified basic Markdown content can be entered and reopened without being lost.
 - Tasks can be viewed by priority, date, tags/project, and temporal status (today/upcoming), depending on the filters available in the interface.
 - Completing a task from the list animates its completed style, checks its checkbox, plays a completion sound, and moves it below active tasks.
 - Tasks in the list are grouped by project, with tasks that have no project kept together.
 - Projects can be created without tasks and opened in List or Kanban view; each project board has independent sections and creates new tasks directly in the chosen section.
+- Project sections can be renamed and deleted; deleting a populated section requires moving its tasks to another section first.
+- Deleting a project moves its tasks to Inbox while preserving their notes and focus-session history.
 - Changes are preserved after closing and reopening the application.
 - Creating a task with a recognized title shortcut applies it to metadata and
   removes the shortcut from the saved title; ordinary title words remain.

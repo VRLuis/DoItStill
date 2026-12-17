@@ -5,6 +5,8 @@ import 'task_repository.dart';
 
 enum TaskListFilter { all, today, upcoming, highPriority }
 
+enum _TaskCardAction { delete }
+
 class TaskListPane extends StatelessWidget {
   const TaskListPane({
     required this.isInbox,
@@ -29,6 +31,8 @@ class TaskListPane extends StatelessWidget {
     required this.onTaskSelected,
     required this.onQuickPlay,
     required this.onTaskCompletionChanged,
+    required this.onDeleteTask,
+    required this.onCreateTask,
     required this.onRetryLoad,
     this.groupTasksByProject = true,
     this.showProjectFilter = true,
@@ -59,6 +63,8 @@ class TaskListPane extends StatelessWidget {
   final ValueChanged<TaskRecord> onTaskSelected;
   final ValueChanged<TaskRecord> onQuickPlay;
   final void Function(TaskRecord, bool) onTaskCompletionChanged;
+  final ValueChanged<TaskRecord> onDeleteTask;
+  final VoidCallback onCreateTask;
   final VoidCallback onRetryLoad;
 
   @override
@@ -216,6 +222,7 @@ class TaskListPane extends StatelessWidget {
               itemCount:
                   emptyTaskItemCount +
                   taskEntries.length +
+                  1 +
                   recentSessionItemCount,
               itemBuilder: (context, index) {
                 if (emptyTaskItemCount > 0 && index == 0) {
@@ -223,8 +230,11 @@ class TaskListPane extends StatelessWidget {
                 }
 
                 final taskIndex = index - emptyTaskItemCount;
-                if (taskIndex >= taskEntries.length) {
-                  final recentSessionIndex = taskIndex - taskEntries.length;
+                if (taskIndex == taskEntries.length) {
+                  return _buildCreateTaskAction(context);
+                }
+                if (taskIndex > taskEntries.length) {
+                  final recentSessionIndex = taskIndex - taskEntries.length - 1;
                   if (recentSessionIndex == 0) {
                     return Padding(
                       padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
@@ -321,16 +331,29 @@ class TaskListPane extends StatelessWidget {
   Widget _buildEmptyState(BuildContext context) {
     final isEmptyInbox = isInbox;
     final message = isEmptyInbox
-        ? 'No inbox tasks yet. Use the + button to create one.'
+        ? 'No inbox tasks yet. Add one below or use the + button.'
         : hasAnyTasks
         ? 'No tasks match these filters.'
-        : 'No tasks yet. Use the + button to create one.';
+        : 'No tasks yet. Add one below or use the + button.';
 
     return Padding(
       padding: const EdgeInsets.all(20),
       child: Center(child: Text(message, textAlign: TextAlign.center)),
     );
   }
+
+  Widget _buildCreateTaskAction(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 12, 16),
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: TextButton.icon(
+        key: const Key('task-list-create-task'),
+        onPressed: onCreateTask,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Add task'),
+      ),
+    ),
+  );
 
   Widget _buildTaskTile(BuildContext context, TaskRecord task) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -391,6 +414,7 @@ class TaskListPane extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             borderRadius: BorderRadius.circular(14),
+            mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: () => onTaskSelected(task),
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -476,6 +500,24 @@ class TaskListPane extends StatelessWidget {
                       Icons.play_arrow_rounded,
                       semanticLabel: 'Quick play: ${task.title}',
                     ),
+                  ),
+                  PopupMenuButton<_TaskCardAction>(
+                    key: Key('task-actions-menu-${task.id}'),
+                    tooltip: 'Task actions for ${task.title}',
+                    icon: const Icon(Icons.more_vert_rounded),
+                    onSelected: (action) {
+                      switch (action) {
+                        case _TaskCardAction.delete:
+                          onDeleteTask(task);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        key: Key('task-delete-action-${task.id}'),
+                        value: _TaskCardAction.delete,
+                        child: const Text('Delete task'),
+                      ),
+                    ],
                   ),
                 ],
               ),
