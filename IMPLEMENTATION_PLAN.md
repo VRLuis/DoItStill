@@ -61,6 +61,7 @@ Record decisions in the relevant specification before implementing behavior that
 - [ ] Prototype and verify always-on-top mini-player behavior on Fedora KDE Wayland.
 - [x] Record graceful-fallback requirements for unavailable integrations in the feature specifications; see specifications 03–06.
 - [ ] Record platform capabilities and limitations found by the integration prototypes, and agree on any additional fallbacks.
+- [x] Record preliminary package/service feasibility findings and explicitly list the still-pending integration prototypes. See [`docs/platform-integration-feasibility.md`](docs/platform-integration-feasibility.md); this does not complete the platform prototype items above.
 - [ ] Verify core task, note, and timer workflows remain usable without optional integrations after those workflows are implemented.
 
 ## Phase 2 — Local data and task/notes foundations
@@ -110,37 +111,37 @@ Implement each as an adapter around app behavior. Failure or unavailability must
 
 Specification: [Notifications and Breaks](docs/features/03-notifications-and-breaks.md).
 
-- [ ] Notify the user when a work interval ends, using approved content, privacy, and permission behavior.
-- [ ] Implement the 2-minute snooze and skip-break actions and continue the timer flow according to the approved rules.
-- [ ] Handle denied permissions, missing notification services, and integration failures without blocking the session; communicate the fallback clearly.
+- [x] Notify the user when a work interval ends, using approved generic content and privacy behavior. Notifications are opt-in and silent; OS-level notification settings may still suppress delivery.
+- [x] Implement the 2-minute snooze and skip-break actions and continue the timer flow according to the approved rules. Snooze reschedules in the running app; Skip does not auto-start a break.
+- [x] Handle missing notification services, failed preference reads, and adapter errors without blocking the session; show capability status and retain the in-app notice. OS-level permission denial cannot be queried uniformly and remains a platform verification item.
 - [ ] Verify behavior on Windows and the supported Linux environments, including relevant minimized/closed/suspend cases.
 
 ### Floating mini player
 
 Specification: [Floating Mini Player](docs/features/04-mini-player.md).
 
-- [ ] Implement opening and closing the compact floating window from the main app.
-- [ ] Show the active task and remaining time and reflect task/timer state changes.
-- [ ] Apply approved always-on-top, transparency, controls, sizing, and persistence behavior where supported.
-- [ ] Provide an understandable fallback when the OS/window manager cannot provide a requested property.
+- [x] Implement opening and closing the compact floating window from the main app.
+- [x] Show the active task and remaining time and reflect task/timer state changes.
+- [x] Apply approved always-on-top, transparency, controls, sizing, and persistence behavior where supported.
+- [x] Provide an understandable fallback when the OS/window manager cannot provide a requested property.
 - [ ] Verify on Windows and each supported Linux session, explicitly recording Wayland limitations.
 
 ### System tray
 
 Specification: [System Tray](docs/features/05-system-tray.md).
 
-- [ ] Implement the tray/indicator icon and approved timer status/menu actions, including pause/resume and reopening the main window.
-- [ ] Keep tray and main-window actions synchronized with the same timer state.
-- [ ] Provide equivalent in-window controls and a clear fallback when the tray is unavailable.
+- [x] Implement the tray/indicator icon and approved timer status/menu actions, including pause/resume and reopening the main window.
+- [x] Keep tray and main-window actions synchronized with the same timer state.
+- [x] Provide equivalent in-window controls and a clear fallback when the tray is unavailable.
 - [ ] Verify on Windows and supported Linux environments (including GNOME/KDE requirements) and document limitations.
 
 ### Global shortcuts
 
 Specification: [Global Keyboard Shortcuts](docs/features/06-global-shortcuts.md).
 
-- [ ] Register the approved global shortcut and open the approved quick-task capture flow from another application.
-- [ ] Save captured tasks and make them discoverable in the app.
-- [ ] Communicate registration conflicts/failures and retain an in-app capture alternative.
+- [x] Register the approved global shortcut and open the approved quick-task capture flow from another application.
+- [x] Save captured tasks and make them discoverable in the app.
+- [x] Communicate registration conflicts/failures and retain an in-app capture alternative.
 - [ ] Verify on Windows and the supported X11/Wayland sessions; document security and platform limits.
 
 ## Phase 6 — MVP integration and acceptance
@@ -215,3 +216,7 @@ Specification: [Packaging and Publishing](docs/features/11-packaging-and-publish
 | 2026-12-15 | Phase 2 task metadata and filters | Added date-only due dates, local wall-clock reminders, project/tag assignment, editable task metadata, Today/Upcoming/high-priority/project/tag filters, and priority/date ordering tests. `flutter test test/features/tasks test/features/persistence` passes all 25 tests. `flutter analyze` reports 21 informational diagnostics and exits nonzero; the full `flutter test` run remains blocked by a 10-minute timeout in the corrupt-database recovery widget test. OS notification delivery remains outside Phase 2 task metadata. |
 | 2026-12-15 | Phase 3 timer sessions | Added persisted Pomodoro settings and schema-2 migration defaults, exact-boundary timed completion, cycle recommendations, startup reconciliation, and workspace controls/notices. `flutter test test/features/persistence/local_database_test.dart` passes 12 tests; `flutter test test/features/sessions test/features/tasks/task_workspace_test.dart` passes 20; the isolated app recovery test passes. Legacy schema-1 SQLite backups and JSON exports restore with defaults. `dart format --set-exit-if-changed lib test` and `git diff --check` pass. The combined app suite remains blocked by the existing corrupt-database recovery widget test; `flutter analyze` exits nonzero for an unrelated unused local in `test/features/tasks/task_repository_test.dart:129` plus informational diagnostics. No Windows/Linux GUI smoke test was run. |
 | 2026-12-16 | Phase 4 main interface and navigation | Completed the shared responsive workspace, approved MVP navigation and Inbox filtering, quick-play, persisted system/light/dark themes, keyboard/accessibility behavior, and task/note/session continuity. `flutter test` passes all 78 tests, including 18 workspace tests; formatting and `git diff --check` pass. `flutter analyze` reports 34 informational lint findings. No platform-specific desktop integration tests were run; Statistics remains deferred to Version 2.0 as specified. |
+| 2026-12-16 | Phase 5 platform feasibility review | Added [`docs/platform-integration-feasibility.md`](docs/platform-integration-feasibility.md). Reviewed published package behavior and inspected Fedora 44 KDE Wayland notification actions, StatusNotifier host, and GlobalShortcuts portal. No Flutter adapter prototype was run; Windows 11 and Fedora KDE X11 remain unavailable, and all Phase 1 prototype checks stay open. No dependencies or compatibility claims were added. |
+| 2026-12-16 | Phase 5 notifications and breaks | Added opt-in notification preferences with a schema-v4 migration, a `flutter_local_notifications` adapter for generic silent Windows/Linux notices, and coordinator-owned Snooze 2 min/Skip handling plus in-app recovery. Focused notification, persistence, coordinator, and app tests pass; the Linux debug build succeeds. Native notification delivery/actions and OS permission behavior remain unverified; Windows 11 and Fedora KDE X11 are unavailable. |
+| 2026-12-16 | Phase 5 mini player, tray, and global shortcuts | Implemented the multi-window mini-player with persisted geometry/opacity and timer/theme updates, a status tray with Open/Pause/Resume/Quit actions, and a configurable persisted quick-capture shortcut with an in-app alternative. `flutter test` passes all 103 tests, `flutter analyze --no-fatal-infos` reports no errors, and `flutter build linux --debug` succeeds. Native interaction is not verified on Windows 11 or Fedora KDE X11/Wayland; those platform checklist items remain open. |
+| 2026-12-16 | Phase 5 Linux launch smoke | `flutter run -d linux --no-pub --no-resident` built and reached the display; GTK theme parsing and cursor warnings did not prevent launch. The app process was stopped after startup evidence was captured. Tray, shortcut, and mini-player interactions and all Windows/X11/Wayland compatibility checks remain unverified. |
