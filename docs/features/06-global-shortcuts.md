@@ -17,6 +17,13 @@
 - A conflict or failure to register the shortcut is communicated to the user and does not prevent using capture from the interface.
 - The shortcut and its availability are tested on Windows and target Linux sessions, including differences between X11 and Wayland.
 
+## Verification Status
+
+- Automated tests cover shortcut preference changes, registration failures, and
+  quick-task capture using test adapters. OS-level registration, activation from
+  another application, and conflict behavior remain unverified on Windows 11
+  and Fedora KDE X11/Wayland.
+
 ## Confirmed Decisions
 
 - Default to `Ctrl+Shift+N`; users may change or disable the shortcut.

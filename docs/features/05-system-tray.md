@@ -17,6 +17,12 @@
 - If the tray is unavailable, the application does not fail and keeps equivalent controls in its window.
 - The integration is tested on Windows and target Linux environments; any limitations found are documented.
 
+## Verification Status
+
+- Coordinator tests exercise tray action synchronization and unavailable-adapter
+  fallbacks using test ports. Native icon and menu behavior remain unverified on
+  Windows 11 and Fedora KDE X11/Wayland.
+
 ## Confirmed Decisions
 
 - Show remaining time when available, together with a clear running, paused, or idle status.

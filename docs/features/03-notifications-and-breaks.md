@@ -18,6 +18,13 @@
 - The application handles denied permissions, unavailable notifications, and service failures gracefully without blocking the session.
 - Behavior is tested on Windows and across the chosen matrix of supported Linux distributions, desktop environments, and sessions.
 
+## Verification Status
+
+- Automated coordinator and preference-store tests cover notification settings,
+  failure/fallback handling, and snooze/skip routing. Live delivery, OS
+  permission behavior, action callbacks, and minimized/closed lifecycle remain
+  unverified on Windows 11 and Fedora KDE X11/Wayland.
+
 ## Confirmed Decisions
 
 - Explain notifications before requesting access when the user enables them. Denial or service unavailability must not block timer use and must leave an in-app fallback.

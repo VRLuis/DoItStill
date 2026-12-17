@@ -17,6 +17,13 @@
 - If the platform does not allow a window property, the application continues working and offers an understandable alternative.
 - Behavior is validated on Windows and the Linux sessions selected for support.
 
+## Verification Status
+
+- Automated tests cover configuration parsing, player controls and states, and
+  preference persistence. Native child-window lifecycle, geometry, opacity, and
+  always-on-top behavior remain unverified on Windows 11 and Fedora KDE
+  X11/Wayland.
+
 ## Confirmed Decisions
 
 - The mini-player is movable and resizable and remembers its last position and size where the platform permits.
