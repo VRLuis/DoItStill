@@ -1,42 +1,137 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../features/persistence/local_database.dart';
+import '../features/persistence/sqlite_mini_player_preference_store.dart';
+import '../features/persistence/sqlite_notification_preference_store.dart';
+import '../features/persistence/sqlite_global_shortcut_preference_store.dart';
 import '../features/persistence/sqlite_theme_preference_store.dart';
+import '../features/desktop_integrations/desktop_integration_coordinator.dart';
+import '../features/desktop_integrations/desktop_multi_window_mini_player_port.dart';
+import '../features/desktop_integrations/desktop_integration_ports.dart';
+import '../features/desktop_integrations/flutter_local_notifications_adapter.dart';
+import '../features/desktop_integrations/native_global_shortcut_port.dart';
+import '../features/desktop_integrations/native_system_tray_port.dart';
 import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
 import '../features/sessions/session_settings_repository.dart';
 import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
+import 'quick_task_capture_dialog.dart';
 import 'theme_preference.dart';
 
 class DoRightNowApp extends StatefulWidget {
-  const DoRightNowApp({super.key, this.localDatabase});
+  const DoRightNowApp({
+    super.key,
+    this.localDatabase,
+    this.notificationPort,
+    this.miniPlayerPort,
+    this.systemTrayPort,
+    this.globalShortcutPort,
+  });
 
   final LocalDatabase? localDatabase;
+  final NotificationPort? notificationPort;
+  final MiniPlayerPort? miniPlayerPort;
+  final SystemTrayPort? systemTrayPort;
+  final GlobalShortcutPort? globalShortcutPort;
 
   @override
   State<DoRightNowApp> createState() => _DoRightNowAppState();
 }
 
 class _DoRightNowAppState extends State<DoRightNowApp> {
+  final _navigatorKey = GlobalKey<NavigatorState>();
   late final LocalDatabase _localDatabase;
   Database? _database;
   TaskRepository? _taskRepository;
   SessionCoordinator? _sessionCoordinator;
+  DesktopIntegrationCoordinator? _desktopIntegrationCoordinator;
+  Window? _mainWindow;
+  ListenerId? _mainWindowListener;
   ThemePreferenceStore? _themePreferenceStore;
   AppThemePreference _themePreference = AppThemePreference.system;
   DatabaseRecoveryRequired? _recoveryRequired;
   String? _startupErrorMessage;
   bool _isInitializingPersistence = true;
+  bool _isQuitting = false;
+  int _quickCaptureGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     _localDatabase = widget.localDatabase ?? LocalDatabase();
+    _captureMainWindow();
     unawaited(_initializePersistence());
+  }
+
+  void _captureMainWindow() {
+    if (!Platform.isWindows && !Platform.isLinux) {
+      return;
+    }
+    try {
+      final window = WindowManager.instance.getCurrent();
+      if (window == null) {
+        return;
+      }
+      _mainWindow = window;
+      _mainWindowListener = window.addListener(_handleMainWindowEvent);
+    } on Object {
+      // The app can still run when native window management is unavailable.
+    }
+  }
+
+  Future<void> _handleMainWindowEvent(WindowEvent event) async {
+    if (event is! WindowCloseRequestedEvent || _isQuitting) {
+      return;
+    }
+    final trayAvailable =
+        _desktopIntegrationCoordinator?.state
+            .capability(DesktopIntegrationCapability.systemTray)
+            .isAvailable ??
+        false;
+    if (trayAvailable) {
+      event.request.cancel();
+      _mainWindow?.hide();
+      return;
+    }
+    event.request.cancel();
+    await _closeApplication();
+  }
+
+  Future<void> _showMainWindow() async {
+    final window = _mainWindow;
+    if (window == null) {
+      throw StateError('The main window is unavailable.');
+    }
+    window.show();
+    window.focus();
+  }
+
+  Future<void> _quitApplication() => _closeApplication();
+
+  Future<void> _closeApplication() async {
+    if (_isQuitting) {
+      return;
+    }
+    final window = _mainWindow;
+    if (window == null) {
+      throw StateError('The main window is unavailable.');
+    }
+    _isQuitting = true;
+    try {
+      await _desktopIntegrationCoordinator?.dispose();
+      if (!window.close()) {
+        throw StateError('The main window could not be closed.');
+      }
+    } on Object {
+      _isQuitting = false;
+      rethrow;
+    }
   }
 
   Future<void> _initializePersistence() async {
@@ -63,10 +158,51 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         localDatabase: _localDatabase,
         database: database,
       );
-      _sessionCoordinator = SessionCoordinator(
+      final sessionCoordinator = SessionCoordinator(
         sessionStore: sessionRepository,
         settingsStore: settingsRepository,
       );
+      final desktopIntegrationCoordinator = DesktopIntegrationCoordinator(
+        sessionCoordinator: sessionCoordinator,
+        notificationPort:
+            widget.notificationPort ?? FlutterLocalNotificationsAdapter(),
+        miniPlayerPort:
+            widget.miniPlayerPort ?? DesktopMultiWindowMiniPlayerPort(),
+        systemTrayPort: widget.systemTrayPort ?? NativeSystemTrayPort(),
+        globalShortcutPort:
+            widget.globalShortcutPort ?? NativeGlobalShortcutPort(),
+        globalShortcutPreferenceStore: SqliteGlobalShortcutPreferenceStore(
+          localDatabase: _localDatabase,
+          database: database,
+        ),
+        notificationPreferenceStore: SqliteNotificationPreferenceStore(
+          localDatabase: _localDatabase,
+          database: database,
+        ),
+        miniPlayerPreferenceStore: SqliteMiniPlayerPreferenceStore(
+          localDatabase: _localDatabase,
+          database: database,
+        ),
+        onOpenMainWindow: _showMainWindow,
+        onQuickCaptureRequested: _requestQuickCapture,
+        onQuitRequested: _quitApplication,
+      );
+      try {
+        await desktopIntegrationCoordinator.initialize();
+      } on Object {
+        await desktopIntegrationCoordinator.dispose();
+        await sessionCoordinator.dispose();
+        await database.close();
+        rethrow;
+      }
+      if (!mounted) {
+        await desktopIntegrationCoordinator.dispose();
+        await sessionCoordinator.dispose();
+        await database.close();
+        return;
+      }
+      _sessionCoordinator = sessionCoordinator;
+      _desktopIntegrationCoordinator = desktopIntegrationCoordinator;
       setState(() {
         _database = database;
         _themePreferenceStore = themePreferenceStore;
@@ -128,18 +264,68 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
     }
   }
 
+  Future<void> _requestQuickCapture() async {
+    final taskRepository = _taskRepository;
+    var dialogContext = _navigatorKey.currentContext;
+    if (taskRepository == null || dialogContext == null) {
+      return;
+    }
+    if (_mainWindow != null) {
+      await _showMainWindow();
+      if (!mounted) {
+        return;
+      }
+      dialogContext = _navigatorKey.currentContext;
+      if (dialogContext == null || !dialogContext.mounted) {
+        return;
+      }
+    }
+    if (!dialogContext.mounted) {
+      return;
+    }
+    final capture = await showDialog<QuickTaskCapture>(
+      context: dialogContext,
+      builder: (context) => const QuickTaskCaptureDialog(),
+    );
+    if (capture == null || !mounted || !dialogContext.mounted) {
+      return;
+    }
+    try {
+      await taskRepository.createTask(title: capture.title, note: capture.note);
+      if (!mounted || !dialogContext.mounted) {
+        return;
+      }
+      setState(() => _quickCaptureGeneration++);
+      ScaffoldMessenger.maybeOf(dialogContext)
+          ?.showSnackBar(const SnackBar(content: Text('Task captured.')));
+    } on PersistenceException catch (error) {
+      if (mounted && dialogContext.mounted) {
+        ScaffoldMessenger.maybeOf(dialogContext)
+            ?.showSnackBar(SnackBar(content: Text(error.userMessage)));
+      }
+    }
+  }
+
   @override
   void dispose() {
-    final database = _database;
-    if (database != null) {
-      unawaited(database.close());
+    final listener = _mainWindowListener;
+    if (listener != null) {
+      _mainWindow?.removeListener(listener);
     }
+    unawaited(_disposeServices());
     super.dispose();
+  }
+
+  Future<void> _disposeServices() async {
+    await _desktopIntegrationCoordinator?.dispose();
+    await _sessionCoordinator?.dispose();
+    await _database?.close();
   }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      navigatorKey: _navigatorKey,
       title: 'DoRightNow',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
@@ -157,6 +343,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
                   : null,
               taskRepository: _taskRepository,
               sessionCoordinator: _sessionCoordinator,
+              desktopIntegrationCoordinator: _desktopIntegrationCoordinator,
               localDatabase: _localDatabase,
               database: _database,
               recoveryRequired: _recoveryRequired,
@@ -164,6 +351,8 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
               themePreference: _themePreference,
               onThemePreferenceChanged: _saveThemePreference,
               onPreferencesRestored: _reloadThemePreference,
+              onQuickCaptureRequested: _requestQuickCapture,
+              quickCaptureGeneration: _quickCaptureGeneration,
             ),
     );
   }

@@ -106,6 +106,7 @@ abstract interface class TaskStore {
 
   Future<TaskRecord> createTask({
     required String title,
+    String note = '',
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
@@ -234,6 +235,7 @@ class TaskRepository implements TaskStore {
   @override
   Future<TaskRecord> createTask({
     required String title,
+    String note = '',
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
@@ -283,7 +285,7 @@ class TaskRepository implements TaskStore {
         );
       }
       final id = await transaction.insert('tasks', {...values});
-      await transaction.insert('notes', {'task_id': id, 'markdown': ''});
+      await transaction.insert('notes', {'task_id': id, 'markdown': note});
       return id;
     });
 

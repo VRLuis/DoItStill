@@ -1254,6 +1254,7 @@ class _MemoryTaskStore implements TaskStore {
   @override
   Future<TaskRecord> createTask({
     required String title,
+    String note = '',
     int? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
@@ -1267,7 +1268,7 @@ class _MemoryTaskStore implements TaskStore {
       statusId: status.id,
       statusName: status.name,
       priority: priority,
-      note: '',
+      note: note,
       isArchived: false,
       dueDate: dueDate == null
           ? null

@@ -74,7 +74,7 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 3;
+  static const int _schemaVersion = 6;
   static const String _jsonFormat = 'do_right_now_database';
   static const Map<String, Object?> _defaultSessionSettingsRow = {
     'id': 1,
@@ -86,6 +86,13 @@ class LocalDatabase {
   static const Map<String, Object?> _defaultAppSettingsRow = {
     'id': 1,
     'theme_preference': 'system',
+    'notifications_enabled': 0,
+    'mini_player_left': null,
+    'mini_player_top': null,
+    'mini_player_width': 380.0,
+    'mini_player_height': 220.0,
+    'mini_player_opacity': 0.9,
+    'global_shortcut': 'Ctrl+Shift+N',
   };
   static const List<String> _schemaOneTables = [
     'task_statuses',
@@ -702,6 +709,12 @@ class LocalDatabase {
         await _createSchemaV2(database);
       case 2:
         await _createSchemaV3(database);
+      case 3:
+        await _createSchemaV4(database);
+      case 4:
+        await _createSchemaV5(database);
+      case 5:
+        await _createSchemaV6(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -820,7 +833,52 @@ class LocalDatabase {
           CHECK (theme_preference IN ('system', 'light', 'dark'))
       )
     ''');
-    await database.insert('app_settings', {..._defaultAppSettingsRow});
+    await database.insert('app_settings', {
+      'id': 1,
+      'theme_preference': 'system',
+    });
+  }
+
+  Future<void> _createSchemaV4(DatabaseExecutor database) async {
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN notifications_enabled INTEGER NOT NULL DEFAULT 0
+        CHECK (notifications_enabled IN (0, 1))
+    ''');
+  }
+
+  Future<void> _createSchemaV5(DatabaseExecutor database) async {
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN mini_player_left REAL
+    ''');
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN mini_player_top REAL
+    ''');
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN mini_player_width REAL NOT NULL DEFAULT 380
+        CHECK (mini_player_width >= 300)
+    ''');
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN mini_player_height REAL NOT NULL DEFAULT 220
+        CHECK (mini_player_height >= 180)
+    ''');
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN mini_player_opacity REAL NOT NULL DEFAULT 0.9
+        CHECK (mini_player_opacity >= 0.5 AND mini_player_opacity <= 1)
+    ''');
+  }
+
+  Future<void> _createSchemaV6(DatabaseExecutor database) async {
+    await database.execute('''
+      ALTER TABLE app_settings
+      ADD COLUMN global_shortcut TEXT DEFAULT 'Ctrl+Shift+N'
+        CHECK (global_shortcut IS NULL OR length(trim(global_shortcut)) > 0)
+    ''');
   }
 
   static DatabaseFactory _createDesktopDatabaseFactory() {

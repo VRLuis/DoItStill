@@ -134,7 +134,7 @@ void main() {
           .open();
       addTearDown(database.close);
 
-      expect(await database.getVersion(), 3);
+      expect(await database.getVersion(), 6);
       final tables = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -162,7 +162,17 @@ void main() {
         },
       ]);
       expect(await database.query('app_settings'), [
-        {'id': 1, 'theme_preference': 'system'},
+        {
+          'id': 1,
+          'theme_preference': 'system',
+          'notifications_enabled': 0,
+          'mini_player_left': null,
+          'mini_player_top': null,
+          'mini_player_width': 380,
+          'mini_player_height': 220,
+          'mini_player_opacity': 0.9,
+          'global_shortcut': 'Ctrl+Shift+N',
+        },
       ]);
 
       final statuses = await database.query(
@@ -258,7 +268,7 @@ void main() {
 
       final upgradedDatabase = await localDatabase.open();
       try {
-        expect(await upgradedDatabase.getVersion(), 3);
+        expect(await upgradedDatabase.getVersion(), 6);
         expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
         expect(await upgradedDatabase.query('existing_data'), [
           {'value': 'keep me'},
@@ -271,7 +281,7 @@ void main() {
           .whereType<File>()
           .where((file) => file.path.contains('.backup-v'))
           .toList();
-      expect(migrationBackups, hasLength(3));
+      expect(migrationBackups, hasLength(6));
 
       final backupDatabase = await databaseFactoryFfi.openDatabase(
         migrationBackups
@@ -323,7 +333,7 @@ void main() {
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 3);
+        expect(await database.getVersion(), 6);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Existing task',
@@ -345,6 +355,13 @@ void main() {
         expect((await database.query('app_settings')).single, {
           'id': 1,
           'theme_preference': 'system',
+          'notifications_enabled': 0,
+          'mini_player_left': null,
+          'mini_player_top': null,
+          'mini_player_width': 380,
+          'mini_player_height': 220,
+          'mini_player_opacity': 0.9,
+          'global_shortcut': 'Ctrl+Shift+N',
         });
       } finally {
         await database.close();
@@ -381,7 +398,7 @@ void main() {
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 3);
+        expect(await database.getVersion(), 6);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Version-two task',
@@ -401,6 +418,13 @@ void main() {
         expect((await database.query('app_settings')).single, {
           'id': 1,
           'theme_preference': 'system',
+          'notifications_enabled': 0,
+          'mini_player_left': null,
+          'mini_player_top': null,
+          'mini_player_width': 380,
+          'mini_player_height': 220,
+          'mini_player_opacity': 0.9,
+          'global_shortcut': 'Ctrl+Shift+N',
         });
         expect(
           (await temporaryDirectory.list().toList()).whereType<File>().where(
@@ -463,6 +487,100 @@ void main() {
     },
   );
 
+  test('adds notification opt-in to version-three app settings', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'do_right_now_notification_settings_migration_test_',
+    );
+    addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+    final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+    var database = await localDatabase.open();
+    await database.update('app_settings', {
+      'theme_preference': 'dark',
+    }, where: 'id = 1');
+    for (final column in [
+      'global_shortcut',
+      'mini_player_opacity',
+      'mini_player_height',
+      'mini_player_width',
+      'mini_player_top',
+      'mini_player_left',
+      'notifications_enabled',
+    ]) {
+      await database.execute('ALTER TABLE app_settings DROP COLUMN $column');
+    }
+    await database.execute('PRAGMA user_version = 3');
+    await database.close();
+
+    database = await localDatabase.open();
+    try {
+      expect(await database.getVersion(), 6);
+      expect((await database.query('app_settings')).single, {
+        'id': 1,
+        'theme_preference': 'dark',
+        'notifications_enabled': 0,
+        'mini_player_left': null,
+        'mini_player_top': null,
+        'mini_player_width': 380,
+        'mini_player_height': 220,
+        'mini_player_opacity': 0.9,
+        'global_shortcut': 'Ctrl+Shift+N',
+      });
+      final migrationBackups = (await temporaryDirectory.list().toList())
+          .whereType<File>()
+          .where((file) => file.path.contains('backup-v3-to-v4-'));
+      expect(migrationBackups, hasLength(1));
+      expect(
+        (await temporaryDirectory.list().toList()).whereType<File>().where(
+          (file) => file.path.contains('backup-v4-to-v5-'),
+        ),
+        hasLength(1),
+      );
+    } finally {
+      await database.close();
+    }
+  });
+
+  test('adds a default global shortcut to version-five app settings', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'do_right_now_global_shortcut_migration_test_',
+    );
+    addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+    final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+    var database = await localDatabase.open();
+    await database.update('app_settings', {
+      'theme_preference': 'dark',
+      'notifications_enabled': 1,
+      'mini_player_left': 140.0,
+      'mini_player_top': 220.0,
+      'mini_player_opacity': 0.75,
+    }, where: 'id = 1');
+    await database.execute(
+      'ALTER TABLE app_settings DROP COLUMN global_shortcut',
+    );
+    await database.execute('PRAGMA user_version = 5');
+    await database.close();
+
+    database = await localDatabase.open();
+    try {
+      expect(await database.getVersion(), 6);
+      expect((await database.query('app_settings')).single, {
+        'id': 1,
+        'theme_preference': 'dark',
+        'notifications_enabled': 1,
+        'mini_player_left': 140,
+        'mini_player_top': 220,
+        'mini_player_width': 380,
+        'mini_player_height': 220,
+        'mini_player_opacity': 0.75,
+        'global_shortcut': 'Ctrl+Shift+N',
+      });
+    } finally {
+      await database.close();
+    }
+  });
+
   test(
     'restores version-one backups and JSON exports with timer defaults',
     () async {
@@ -499,6 +617,13 @@ void main() {
         expect((await database.query('app_settings')).single, {
           'id': 1,
           'theme_preference': 'system',
+          'notifications_enabled': 0,
+          'mini_player_left': null,
+          'mini_player_top': null,
+          'mini_player_width': 380,
+          'mini_player_height': 220,
+          'mini_player_opacity': 0.9,
+          'global_shortcut': 'Ctrl+Shift+N',
         });
 
         const schemaOneTables = [
@@ -538,6 +663,13 @@ void main() {
         expect((await database.query('app_settings')).single, {
           'id': 1,
           'theme_preference': 'system',
+          'notifications_enabled': 0,
+          'mini_player_left': null,
+          'mini_player_top': null,
+          'mini_player_width': 380,
+          'mini_player_height': 220,
+          'mini_player_opacity': 0.9,
+          'global_shortcut': 'Ctrl+Shift+N',
         });
       } finally {
         await database.close();
