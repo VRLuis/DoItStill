@@ -16,6 +16,15 @@ This is a feasibility record, not a platform support claim. Flutter adapters are
 
 `flutter_local_notifications`, `hotkey_manager`, `tray_manager`, `desktop_multi_window`, and `window_manager` are now wired behind optional adapters. Automated tests and a Linux debug build pass, and a bounded launch smoke reached the current Linux display; live notification delivery, shortcut registration, tray actions, and native window properties have not yet been exercised. Keep each capability independent so initialization failures do not block core task/session behavior.
 
+## Phase 6 code verification (2026-12-17)
+
+With Flutter 3.50.3 and Dart 3.14.3, `flutter test` passes all 103 tests,
+`dart format --set-exit-if-changed lib test` reports no changes,
+`flutter analyze --no-fatal-infos` reports no errors (44 informational
+diagnostics), and `flutter build linux --debug` succeeds. This verifies app-side
+coordinator behavior and fallbacks, not native integration delivery or session
+compatibility; the platform matrix below remains open.
+
 ## Target-session evidence matrix
 
 | Capability | Windows 11 | Fedora KDE X11 | Fedora KDE Wayland (host inspected) |

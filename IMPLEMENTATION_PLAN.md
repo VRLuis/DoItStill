@@ -146,12 +146,29 @@ Specification: [Global Keyboard Shortcuts](docs/features/06-global-shortcuts.md)
 
 ## Phase 6 — MVP integration and acceptance
 
-- [ ] Integrate task/notes, persistence, timer, interface, and desktop adapters without circular dependencies or direct access to other features' internals.
+- [x] Integrate task/notes, persistence, timer, interface, and desktop adapters without circular dependencies or direct access to other features' internals.
 - [ ] Walk through every acceptance criterion in specifications 01–08 and mark this phase complete only when each has evidence.
-- [ ] Test fresh install, normal use, application close/restart, data recovery/error paths, and optional-integration failure/fallback paths.
-- [ ] Run formatting, static analysis, and the relevant automated test suites; fix failures rather than suppressing them.
+- [x] Test fresh install, normal use, application close/restart, data recovery/error paths, and optional-integration failure/fallback paths.
+- [x] Run formatting, static analysis, and the relevant automated test suites; fix failures rather than suppressing them.
 - [ ] Verify Windows and Linux builds, including the chosen Linux desktop/session matrix; record versions and known limitations.
-- [ ] Update affected specifications and this checklist with verified behavior and any remaining limitations.
+- [x] Update affected specifications and this checklist with verified behavior and any remaining limitations.
+
+### Phase 6 acceptance evidence
+
+| Specification | Automated evidence reviewed | Remaining verification |
+| --- | --- | --- |
+| 01 — Tasks and notes | Task repository/workspace, Markdown preview, and title-shortcut tests | None known in the automated local workflow. |
+| 02 — Timer and sessions | Session repository/coordinator/settings and workspace tests | Native app lifecycle beyond the previously recorded Linux launch smoke remains unverified on Windows. |
+| 03 — Notifications and breaks | Integration coordinator and notification preference-store tests | Live delivery, permissions, action callbacks, and lifecycle on target platforms. |
+| 04 — Mini player | Window configuration/surface and preference-store tests | Native window behavior and requested properties on target platforms. |
+| 05 — System tray | Integration coordinator tests with test adapters | Native icon/menu behavior on target platforms. |
+| 06 — Global shortcuts | Coordinator, quick-capture dialog, and shortcut preference-store tests | OS registration and activation on target platforms. |
+| 07 — Interface and navigation | App and task-workspace widget tests | Manual acceptance on target platforms. |
+| 08 — Persistence and local data | Database, preference-store, app-startup, recovery, and export/restore tests | Windows data-path behavior and fresh-install verification on a clean Windows system. |
+
+Specs 03–06 now record their platform-specific verification gaps. Therefore the
+full acceptance walkthrough and Windows/Fedora KDE X11/Wayland matrix remain
+open; no native integration compatibility claim is made.
 
 ## Phase 7 — Version 2.0 features
 
@@ -220,3 +237,4 @@ Specification: [Packaging and Publishing](docs/features/11-packaging-and-publish
 | 2026-12-16 | Phase 5 notifications and breaks | Added opt-in notification preferences with a schema-v4 migration, a `flutter_local_notifications` adapter for generic silent Windows/Linux notices, and coordinator-owned Snooze 2 min/Skip handling plus in-app recovery. Focused notification, persistence, coordinator, and app tests pass; the Linux debug build succeeds. Native notification delivery/actions and OS permission behavior remain unverified; Windows 11 and Fedora KDE X11 are unavailable. |
 | 2026-12-16 | Phase 5 mini player, tray, and global shortcuts | Implemented the multi-window mini-player with persisted geometry/opacity and timer/theme updates, a status tray with Open/Pause/Resume/Quit actions, and a configurable persisted quick-capture shortcut with an in-app alternative. `flutter test` passes all 103 tests, `flutter analyze --no-fatal-infos` reports no errors, and `flutter build linux --debug` succeeds. Native interaction is not verified on Windows 11 or Fedora KDE X11/Wayland; those platform checklist items remain open. |
 | 2026-12-16 | Phase 5 Linux launch smoke | `flutter run -d linux --no-pub --no-resident` built and reached the display; GTK theme parsing and cursor warnings did not prevent launch. The app process was stopped after startup evidence was captured. Tray, shortcut, and mini-player interactions and all Windows/X11/Wayland compatibility checks remain unverified. |
+| 2026-12-17 | Phase 6 integration audit and local verification | Removed app/session/integration dependency cycles by placing shared preference contracts and models under `features/preferences`, using a task ID in `SessionPanel`, and moving the shared persistence-error presenter outside app composition. Reviewed specs 01–08 and recorded each test evidence group and native gaps. Flutter 3.50.3 / Dart 3.14.3: all 103 tests pass, formatting is clean, analysis has no errors (44 informational diagnostics), and the Linux debug build succeeds. Windows and Fedora KDE X11/Wayland behavior remain unverified; Phase 6 acceptance and platform-matrix items stay open. |

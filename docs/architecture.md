@@ -15,15 +15,19 @@ than scaffolding empty packages for every feature specification.
 - **Timer and sessions** own timer modes, elapsed-time accounting, and session
   transitions. A session refers to a task by its public identifier; timer rules
   do not call task storage or desktop plugins.
-- **Persistence** implements task, note, and session repository contracts. The
-  SQLite schema, migrations, backup, and file paths stay behind these adapters
-  and do not leak into presentation or domain rules.
+- **Persistence** owns the database location, schema, migrations, backups, and
+  recovery. Feature-owned repositories expose domain contracts and keep SQL and
+  row mapping out of presentation code.
+- **Preferences** owns shared settings values and persistence contracts,
+  including theme, notification, mini-player, and shortcut settings; app
+  composition, integrations, and persistence adapters depend on that feature.
 - **Desktop integrations** are adapters behind notification, global-shortcut,
   tray, and mini-player contracts. Each reports unavailability or failure so
   core task, note, and timer behavior remains usable without it.
 - **Presentation** calls feature-facing application operations and renders
   their state. It does not issue SQL, calculate session time, or call OS plugins
-  directly.
+  directly. Shared presentation helpers live outside the app composition layer
+  so feature widgets do not depend on app-shell internals.
 
 ## Feature contracts
 
@@ -35,8 +39,8 @@ than scaffolding empty packages for every feature specification.
   timestamps and link to a task identifier; switching-task rules are enforced
   by the timer/application boundary, not by widgets.
 - Repository contracts use domain values and asynchronous operations. SQLite
-  adapters implement those contracts in the persistence feature; UI code never
-  depends on database rows or migration details.
+  access is isolated behind repositories and persistence adapters; UI code
+  never depends on database rows or migration details.
 - Desktop contracts expose capabilities and user-facing actions, not plugin
   types. A missing capability must produce a safe fallback rather than a
   dependency from core features on a specific operating system integration.
