@@ -23,12 +23,14 @@ class TaskWorkspace extends StatefulWidget {
     required this.taskRepository,
     required this.sessionCoordinator,
     this.section = TaskWorkspaceSection.inbox,
+    this.quickCaptureGeneration = 0,
     super.key,
   });
 
   final TaskStore taskRepository;
   final SessionCoordinator sessionCoordinator;
   final TaskWorkspaceSection section;
+  final int quickCaptureGeneration;
 
   @override
   State<TaskWorkspace> createState() => _TaskWorkspaceState();
@@ -52,7 +54,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   List<SessionRecord> _recentSessions = [];
   SessionRecord? _activeSession;
   SessionMode? _recommendedNextMode;
-  SessionCompletion? _pendingStartupCompletion;
   int? _selectedTaskId;
   _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
@@ -64,6 +65,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   String? _loadError;
   Timer? _displayTicker;
   Timer? _noteSaveTimer;
+  StreamSubscription<SessionStateUpdate>? _sessionStateSubscription;
   bool _hasReconciledOnLaunch = false;
   bool _isCheckingSessionExpiry = false;
   Future<bool>? _noteSaveInFlight;
@@ -152,10 +154,46 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
   }
 
+  void _listenForSessionState() {
+    _sessionStateSubscription = widget.sessionCoordinator.stateChanges.listen(
+      _handleSessionStateUpdate,
+      onError: _handleSessionStateError,
+    );
+  }
+
+  void _handleSessionStateUpdate(SessionStateUpdate update) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _activeSession = update.snapshot.activeSession;
+      _recommendedNextMode = update.snapshot.recommendedNextMode;
+      final recommendedNextMode = update.completion?.recommendedNextMode;
+      if (recommendedNextMode != null) {
+        _selectedSessionMode = recommendedNextMode;
+      }
+    });
+    _updateDisplayTicker(update.snapshot.activeSession);
+    final completion = update.completion;
+    if (completion != null) {
+      _applyCompletion(completion, recovered: update.recovered);
+      if (!_isLoading) {
+        unawaited(_load(syncEditor: false));
+      }
+    }
+  }
+
+  void _handleSessionStateError(Object error, StackTrace stackTrace) {
+    if (mounted && error is PersistenceException) {
+      showPersistenceError(context, error.userMessage);
+    }
+  }
+
   @override
   void initState() {
     super.initState();
     _noteFocusNode.addListener(_handleNoteFocusChanged);
+    _listenForSessionState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         unawaited(_load());
@@ -166,8 +204,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   @override
   void didUpdateWidget(covariant TaskWorkspace oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionCoordinator != widget.sessionCoordinator) {
+      unawaited(_sessionStateSubscription?.cancel());
+      _listenForSessionState();
+    }
     if (oldWidget.section != widget.section) {
       unawaited(_handleSectionChanged(widget.section));
+    }
+    if (oldWidget.quickCaptureGeneration != widget.quickCaptureGeneration) {
+      unawaited(_load(syncEditor: false));
     }
   }
 
@@ -212,6 +257,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   void dispose() {
     _displayTicker?.cancel();
     _noteSaveTimer?.cancel();
+    unawaited(_sessionStateSubscription?.cancel());
     _noteFocusNode
       ..removeListener(_handleNoteFocusChanged)
       ..dispose();
@@ -236,8 +282,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     });
     try {
       if (!_hasReconciledOnLaunch) {
-        _pendingStartupCompletion = await widget.sessionCoordinator
-            .reconcileOnLaunch();
+        await widget.sessionCoordinator.reconcileOnLaunch();
         _hasReconciledOnLaunch = true;
       }
       final pomodoroSettings = await widget.sessionCoordinator.loadSettings();
@@ -292,11 +337,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _updateDisplayTicker(activeSession);
       if (widget.section == TaskWorkspaceSection.inbox) {
         unawaited(_loadRecentSessions());
-      }
-      final startupCompletion = _pendingStartupCompletion;
-      if (startupCompletion != null) {
-        _pendingStartupCompletion = null;
-        _applyCompletion(startupCompletion, recovered: true);
       }
     } on PersistenceException catch (error) {
       if (!mounted) {
@@ -485,13 +525,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
     _isCheckingSessionExpiry = true;
     try {
-      final completion = await widget.sessionCoordinator.checkForCompletion();
-      if (completion != null) {
-        await _load();
-        _applyCompletion(completion);
-      } else if (mounted) {
-        setState(() {});
-      }
+      await widget.sessionCoordinator.checkForCompletion();
     } on PersistenceException catch (error) {
       if (mounted) {
         showPersistenceError(context, error.userMessage);
@@ -713,13 +747,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _pauseSession(int sessionId) async {
-    SessionCompletion? completion;
     await _runWrite(() async {
-      completion = await widget.sessionCoordinator.pauseSession(sessionId);
+      await widget.sessionCoordinator.pauseSession(sessionId);
     });
-    if (completion != null) {
-      _applyCompletion(completion!);
-    }
   }
 
   Future<void> _savePomodoroSettings() async {

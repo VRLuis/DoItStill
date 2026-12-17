@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'session_repository.dart';
 import 'session_settings_repository.dart';
 
@@ -8,18 +10,49 @@ class SessionCompletion {
   final SessionMode? recommendedNextMode;
 }
 
+class SessionStateSnapshot {
+  const SessionStateSnapshot({
+    required this.activeSession,
+    required this.sampledAt,
+    this.recommendedNextMode,
+  });
+
+  final SessionRecord? activeSession;
+  final DateTime sampledAt;
+  final SessionMode? recommendedNextMode;
+}
+
+class SessionStateUpdate {
+  const SessionStateUpdate({
+    required this.snapshot,
+    this.completion,
+    this.recovered = false,
+  });
+
+  final SessionStateSnapshot snapshot;
+  final SessionCompletion? completion;
+  final bool recovered;
+}
+
 class SessionCoordinator {
   SessionCoordinator({
-    required SessionStore sessionStore,
-    required SessionSettingsStore settingsStore,
+    required this._sessionStore,
+    required this._settingsStore,
     DateTime Function()? clock,
-  }) : _sessionStore = sessionStore,
-       _settingsStore = settingsStore,
-       _clock = clock ?? DateTime.now;
+  }) : _clock = clock ?? DateTime.now;
 
   final SessionStore _sessionStore;
   final SessionSettingsStore _settingsStore;
   final DateTime Function() _clock;
+  final _stateChanges = StreamController<SessionStateUpdate>.broadcast();
+  SessionStateSnapshot? _currentState;
+  SessionMode? _recommendedNextModeValue;
+
+  Stream<SessionStateUpdate> get stateChanges => _stateChanges.stream;
+
+  SessionStateSnapshot? get currentState => _currentState;
+
+  Future<void> dispose() => _stateChanges.close();
 
   Future<SessionRecord?> getActiveSession() => _sessionStore.getActiveSession();
 
@@ -41,20 +74,32 @@ class SessionCoordinator {
     int? targetSeconds,
   }) async {
     final target = await _targetForMode(mode, targetSeconds);
-    return _sessionStore.startSession(
+    final session = await _sessionStore.startSession(
       taskId: taskId,
       taskTitle: taskTitle,
       mode: mode,
       targetSeconds: target,
     );
+    _recommendedNextModeValue = null;
+    await _publishState();
+    return session;
   }
 
   Future<SessionCompletion?> checkForCompletion() async {
+    return _checkForCompletion();
+  }
+
+  Future<SessionStateUpdate> refreshState() => _publishState();
+
+  Future<SessionCompletion?> _checkForCompletion({
+    bool recovered = false,
+  }) async {
     final activeSession = await _sessionStore.getActiveSession();
     if (activeSession == null ||
         activeSession.status != SessionStatus.running ||
         activeSession.targetSeconds == null ||
         activeSession.elapsedAt(_clock()) < activeSession.targetSeconds!) {
+      await _publishState(recovered: recovered);
       return null;
     }
 
@@ -62,15 +107,20 @@ class SessionCoordinator {
       activeSession.id,
     );
     if (completed == null) {
+      await _publishState(recovered: recovered);
       return null;
     }
-    return SessionCompletion(
+    final completion = SessionCompletion(
       session: completed,
       recommendedNextMode: await _recommendedNextMode(completed.mode),
     );
+    _recommendedNextModeValue = completion.recommendedNextMode;
+    await _publishState(completion: completion, recovered: recovered);
+    return completion;
   }
 
-  Future<SessionCompletion?> reconcileOnLaunch() => checkForCompletion();
+  Future<SessionCompletion?> reconcileOnLaunch() =>
+      _checkForCompletion(recovered: true);
 
   Future<SessionCompletion?> pauseSession(int sessionId) async {
     final completion = await checkForCompletion();
@@ -78,17 +128,47 @@ class SessionCoordinator {
       return completion;
     }
     await _sessionStore.pauseSession(sessionId);
+    await _publishState();
     return null;
   }
 
-  Future<void> resumeSession(int sessionId) =>
-      _sessionStore.resumeSession(sessionId);
+  Future<void> resumeSession(int sessionId) async {
+    await _sessionStore.resumeSession(sessionId);
+    await _publishState();
+  }
 
-  Future<void> finishSession(int sessionId) =>
-      _sessionStore.finishSession(sessionId);
+  Future<void> finishSession(int sessionId) async {
+    await _sessionStore.finishSession(sessionId);
+    _recommendedNextModeValue = null;
+    await _publishState();
+  }
 
-  Future<void> discardSession(int sessionId) =>
-      _sessionStore.discardSession(sessionId);
+  Future<void> discardSession(int sessionId) async {
+    await _sessionStore.discardSession(sessionId);
+    _recommendedNextModeValue = null;
+    await _publishState();
+  }
+
+  Future<SessionStateUpdate> _publishState({
+    SessionCompletion? completion,
+    bool recovered = false,
+  }) async {
+    final snapshot = SessionStateSnapshot(
+      activeSession: await _sessionStore.getActiveSession(),
+      sampledAt: _clock(),
+      recommendedNextMode: _recommendedNextModeValue,
+    );
+    _currentState = snapshot;
+    final update = SessionStateUpdate(
+      snapshot: snapshot,
+      completion: completion,
+      recovered: recovered && completion != null,
+    );
+    if (!_stateChanges.isClosed) {
+      _stateChanges.add(update);
+    }
+    return update;
+  }
 
   Future<int?> _targetForMode(SessionMode mode, int? customTarget) async {
     switch (mode) {

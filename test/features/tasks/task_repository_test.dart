@@ -120,6 +120,19 @@ void main() {
     expect(await database.query('projects'), hasLength(1));
   });
 
+  test('creates a quick-captured task with its initial note', () async {
+    final task = await tasks.createTask(
+      title: 'Review the release build',
+      note: 'Check the Linux package and verify startup.',
+    );
+
+    expect(task.title, 'Review the release build');
+    expect(task.note, 'Check the Linux package and verify startup.');
+    final note = (await database.query('notes')).single;
+    expect(note['task_id'], task.id);
+    expect(note['markdown'], 'Check the Linux package and verify startup.');
+  });
+
   test('reuses projects and tags without case-sensitive duplicates', () async {
     final firstTask = await tasks.createTask(title: 'First task');
     final secondTask = await tasks.createTask(title: 'Second task');

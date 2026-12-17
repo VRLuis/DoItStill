@@ -49,17 +49,21 @@ stores can evolve independently.
 
 ## Current foundation
 
-`lib/main.dart` starts the app; `DoRightNowApp` opens the local database and
-hands task/session store contracts to the responsive shell. `TaskWorkspace`
-supports task creation, selection, title/status/priority edits, reversible
-archiving, confirmed permanent deletion, Markdown source notes, and stopwatch or
-countdown session controls. Repository reads and transactional writes are
-surfaced through safe persistence banners. Session elapsed time is reconstructed
-from persisted timestamps, and task deletion retains session snapshots. The
-current shell still has placeholder navigation filters; due dates, reminders,
-tags/projects, Markdown preview, Pomodoro configuration, automatic countdown
-completion, and closed-app completion notices remain unimplemented. The SQLite
-schema is version 1, and no desktop-integration package is wired in yet.
+`lib/main.dart` selects either the main app or a mini-player child window.
+`DoRightNowApp` opens SQLite and provides task/session repositories and optional
+desktop adapters to the responsive shell. `TaskWorkspace` supports task
+filtering and metadata, Markdown source notes, and stopwatch/countdown/Pomodoro
+controls. Persisted session timestamps remain the source for elapsed time, and
+task deletion retains session snapshots. Schema version 6 stores theme,
+notification, mini-player geometry/opacity, and global-shortcut preferences.
+
+`DesktopIntegrationCoordinator` owns the capability state and routes timer,
+tray, mini-player, notification, and quick-capture actions through feature
+ports. Native integrations fail independently and retain in-app alternatives.
+The Linux debug runner builds and all automated tests pass, but native behavior
+has not yet been verified on Windows 11 or Fedora KDE X11/Wayland; no platform
+support claim is made until those checks are completed. Statistics and Extreme
+Focus Mode remain Version 2.0 features as specified.
 
 The Linux application identifier `com.dorightnow.desktop` is a provisional
 development identifier and must be confirmed before release packaging.

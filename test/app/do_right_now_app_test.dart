@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:do_right_now/app/do_right_now_app.dart';
+import 'package:do_right_now/features/desktop_integrations/unavailable_desktop_integration_adapters.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
 import 'package:do_right_now/features/tasks/task_repository.dart';
@@ -22,6 +23,54 @@ void main() {
     expect(find.text('Inbox view'), findsOneWidget);
     expect(find.text(_openError.userMessage), findsOneWidget);
     expect(find.textContaining('private database details'), findsNothing);
+  });
+
+  testWidgets('shows unavailable desktop integration fallbacks', (
+    tester,
+  ) async {
+    late Directory temporaryDirectory;
+    await tester.runAsync(() async {
+      temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_integrations_app_test_',
+      );
+    });
+    addTearDown(() async {
+      await tester.runAsync(() => temporaryDirectory.delete(recursive: true));
+    });
+
+    await tester.pumpWidget(
+      DoRightNowApp(
+        localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
+        miniPlayerPort: UnavailableMiniPlayerPort(),
+        systemTrayPort: UnavailableSystemTrayPort(),
+        globalShortcutPort: UnavailableGlobalShortcutPort(),
+      ),
+    );
+    await _pumpAppUntil(tester, find.byTooltip('Desktop integration status'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.byTooltip('Desktop integration status'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Notifications'), findsOneWidget);
+    expect(find.text('Mini-player'), findsOneWidget);
+    expect(find.text('System tray'), findsOneWidget);
+    expect(find.text('Global shortcut'), findsOneWidget);
+    expect(
+      find.text('This desktop integration is not configured on this platform.'),
+      findsNWidgets(3),
+    );
+    expect(
+      find.text(
+        'Desktop notifications are supported on Windows and Linux only.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 100)),
+    );
   });
 
   testWidgets('applies and persists system, light, and dark theme choices', (
