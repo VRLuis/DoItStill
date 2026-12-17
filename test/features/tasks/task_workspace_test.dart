@@ -18,6 +18,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore();
+    final task = await taskRepository.createTask(title: 'Prepare release');
     final sessionRepository = _MemorySessionStore();
 
     await tester.pumpWidget(
@@ -30,12 +31,8 @@ void main() {
         ),
       ),
     );
-    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
-
-    await tester.tap(find.byTooltip('Create task'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(find.byType(TextField).first, 'Prepare release');
-    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.text('Prepare release'));
+    await tester.tap(find.text('Prepare release').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
 
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
@@ -53,8 +50,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
     expect(find.text('Saved automatically'), findsOneWidget);
-    final task = taskRepository.tasks.single;
-    expect(task.note, noteMarkdown);
+    expect((await taskRepository.getTask(task.id))?.note, noteMarkdown);
 
     await tester.ensureVisible(find.text('Start session'));
     await tester.pumpAndSettle();
@@ -81,6 +77,106 @@ void main() {
     expect(
       sessionRepository.getSessions(task.id).single.status,
       SessionStatus.completed,
+    );
+  });
+
+  testWidgets('creates a project board and assigns tasks to its section', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final taskRepository = _MemoryTaskStore();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.byKey(const Key('projects-create-button')));
+    await tester.tap(find.byKey(const Key('projects-create-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('project-name-field')),
+      'Product launch',
+    );
+    await tester.tap(find.byKey(const Key('project-create-submit')));
+    await _pumpUntil(tester, find.text('Project workspace'));
+
+    final project = taskRepository.projects.single;
+    expect(
+      taskRepository.projectSections
+          .where((section) => section.projectId == project.id)
+          .map((section) => section.name),
+      ['To do', 'In progress', 'Done'],
+    );
+    await tester.tap(find.text('Kanban'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('projects-add-section-button')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('project-section-name-field')),
+      'Review',
+    );
+    await tester.tap(find.byKey(const Key('project-section-create-submit')));
+
+    final reviewSection = taskRepository.projectSections.singleWhere(
+      (section) => section.name == 'Review',
+    );
+    final createTaskInReviewSection = find.byKey(
+      Key('project-section-create-task-${reviewSection.id}'),
+    );
+    await _pumpUntil(tester, createTaskInReviewSection);
+    await tester.ensureVisible(createTaskInReviewSection);
+    await tester.tap(createTaskInReviewSection);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Review launch plan');
+    await tester.tap(find.text('Create'));
+    await _pumpUntil(tester, find.text('Review launch plan'));
+
+    final task = taskRepository.tasks.single;
+    expect(task.projectId, project.id);
+    expect(task.projectName, project.name);
+    expect(task.projectSectionId, reviewSection.id);
+    expect(task.projectSectionName, 'Review');
+    expect(task.statusName, 'To do');
+    final taskCard = find.byKey(
+      Key('project-task-card-${task.id}'),
+      skipOffstage: false,
+    );
+    await _pumpUntil(tester, taskCard);
+    await tester.ensureVisible(taskCard);
+    await tester.pump();
+    expect(
+      tester
+          .widget<Checkbox>(
+            find.byKey(Key('project-task-completion-${task.id}')),
+          )
+          .semanticLabel,
+      'Mark Review launch plan as complete',
+    );
+    expect(
+      tester
+          .widget<AnimatedContainer>(
+            find.byKey(Key('project-task-completion-animation-${task.id}')),
+          )
+          .duration,
+      const Duration(milliseconds: 350),
+    );
+    expect(
+      (tester
+                  .widget<Container>(
+                    find.byKey(Key('project-task-priority-${task.id}')),
+                  )
+                  .decoration!
+              as BoxDecoration)
+          .color,
+      const Color(0xFFF9A825),
     );
   });
 
@@ -278,6 +374,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore();
+    final project = await taskRepository.createProject(name: 'product launch');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -290,10 +387,16 @@ void main() {
         ),
       ),
     );
-    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
-
-    await tester.tap(find.byTooltip('Create task'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kanban'));
+    await tester.pumpAndSettle();
+    final defaultSection = taskRepository.projectSections.first;
+    await tester.tap(
+      find.byKey(Key('project-section-create-task-${defaultSection.id}')),
+    );
+    await tester.pumpAndSettle();
     await tester.enterText(
       find.byType(TextField).first,
       'Ship release Today p1 #product_launch',
@@ -306,7 +409,9 @@ void main() {
     expect(task.title, 'Ship release');
     expect(task.dueDate, DateTime(now.year, now.month, now.day));
     expect(task.priority, TaskPriority.high);
-    expect(task.projectName, 'product launch');
+    expect(task.projectId, project.id);
+    expect(task.projectName, project.name);
+    expect(task.projectSectionId, defaultSection.id);
   });
 
   testWidgets('highlights detected shortcuts and shows live badges', (
@@ -314,21 +419,30 @@ void main() {
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final project = await taskRepository.createProject(name: 'product launch');
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TaskWorkspace(
-            taskRepository: _MemoryTaskStore(),
+            taskRepository: taskRepository,
             sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
           ),
         ),
       ),
     );
-    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
-
-    await tester.tap(find.byTooltip('Create task'));
-    await tester.pump(const Duration(milliseconds: 300));
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Kanban'));
+    await tester.pumpAndSettle();
+    final defaultSection = taskRepository.projectSections.first;
+    await tester.tap(
+      find.byKey(Key('project-section-create-task-${defaultSection.id}')),
+    );
+    await tester.pumpAndSettle();
     expect(find.textContaining('Shortcuts:'), findsNothing);
     expect(find.text('Today'), findsNothing);
 
@@ -340,7 +454,7 @@ void main() {
 
     expect(find.text('Today'), findsOneWidget);
     expect(find.text('High'), findsOneWidget);
-    expect(find.text('product launch'), findsOneWidget);
+    expect(find.text('product launch'), findsWidgets);
     expect(find.byIcon(Icons.calendar_today_outlined), findsOneWidget);
     expect(find.byIcon(Icons.flag_outlined), findsOneWidget);
     expect(find.byIcon(Icons.folder_outlined), findsOneWidget);
@@ -357,6 +471,38 @@ void main() {
         .map((span) => span.text)
         .toList();
     expect(highlightedTokens, containsAll(['today', 'p1', '#product_launch']));
+  });
+
+  testWidgets('sidebar plus opens task quick capture', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var requests = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          taskRepository: _MemoryTaskStore(),
+          sessionCoordinator: _coordinator(_MemorySessionStore()),
+          onQuickCaptureRequested: () async {
+            requests++;
+          },
+        ),
+      ),
+    );
+    final createTaskButton = find.byKey(const Key('sidebar-create-task'));
+    await _pumpUntil(tester, createTaskButton);
+
+    expect(
+      find.ancestor(
+        of: createTaskButton,
+        matching: find.byType(NavigationRail),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(createTaskButton);
+    await tester.pumpAndSettle();
+
+    expect(requests, 1);
   });
 
   testWidgets(
@@ -584,6 +730,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(600, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore();
+    final task = await taskRepository.createTask(title: 'Sketch next sprint');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -595,15 +742,12 @@ void main() {
         ),
       ),
     );
-    await _pumpUntil(tester, find.text('No tasks yet. Create one to begin.'));
+    await _pumpUntil(tester, find.text('Sketch next sprint'));
 
     expect(find.byKey(const Key('compact-workspace-switcher')), findsOneWidget);
     expect(find.text('Task details'), findsNothing);
 
-    await tester.tap(find.byTooltip('Create task'));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(find.byType(TextField).first, 'Sketch next sprint');
-    await tester.tap(find.text('Create'));
+    await tester.tap(find.text('Sketch next sprint').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
 
     expect(find.text('Sketch next sprint'), findsWidgets);
@@ -624,7 +768,7 @@ void main() {
     await tester.tap(find.text('Tasks').last);
     await tester.pumpAndSettle();
     expect(
-      taskRepository.tasks.single.note,
+      (await taskRepository.getTask(task.id))!.note,
       'Saved when leaving the note board',
     );
   });
@@ -887,7 +1031,7 @@ void main() {
           title: 'Due upcoming',
           statusId: 1,
           statusName: 'To do',
-          priority: TaskPriority.medium,
+          priority: TaskPriority.high,
           note: '',
           isArchived: false,
           dueDate: today.add(const Duration(days: 1)),
@@ -907,14 +1051,13 @@ void main() {
           tags: const ['Design'],
         ),
       ]);
-
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TaskWorkspace(
             taskRepository: taskRepository,
             sessionCoordinator: _coordinator(_MemorySessionStore()),
-            section: TaskWorkspaceSection.projects,
+            section: TaskWorkspaceSection.highPriority,
           ),
         ),
       ),
@@ -937,7 +1080,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue task'), findsOneWidget);
-    expect(find.text('Due upcoming'), findsNothing);
+    expect(find.text('Due upcoming'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('task-date-filter')));
     await tester.pumpAndSettle();
@@ -968,7 +1111,7 @@ void main() {
     expect(find.text('Due upcoming'), findsNothing);
   });
 
-  testWidgets('Inbox empty state offers task creation when no tasks match', (
+  testWidgets('Inbox empty state leaves task creation to the sidebar', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
@@ -983,6 +1126,7 @@ void main() {
           priority: TaskPriority.medium,
           note: '',
           isArchived: false,
+          projectName: 'Completed project',
         ),
         const TaskRecord(
           id: 2,
@@ -1007,19 +1151,278 @@ void main() {
         ),
       ),
     );
-    await _pumpUntil(tester, find.text('No inbox tasks yet.'));
+    await _pumpUntil(
+      tester,
+      find.text('No inbox tasks yet. Use the + button to create one.'),
+    );
 
     expect(find.text('Completed task'), findsNothing);
     expect(find.text('Project task'), findsNothing);
-    await tester.tap(find.byKey(const Key('inbox-empty-create-task')));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(find.byType(TextField).first, 'A new inbox task');
-    await tester.tap(find.text('Create'));
-    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
-
-    expect(taskRepository.tasks.last.title, 'A new inbox task');
-    expect(taskRepository.tasks.last.projectName, isNull);
+    expect(find.byKey(const Key('inbox-empty-create-task')), findsNothing);
+    expect(find.text('Create task'), findsNothing);
+    expect(taskRepository.tasks, hasLength(2));
   });
+
+  testWidgets(
+    'completes tasks from the list and moves them below active work',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final platformCalls = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          platformCalls.add(call);
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          null,
+        ),
+      );
+      final taskRepository = _MemoryTaskStore()
+        ..tasks.addAll([
+          const TaskRecord(
+            id: 1,
+            title: 'Finish first',
+            statusId: 1,
+            statusName: 'To do',
+            priority: TaskPriority.high,
+            note: '',
+            isArchived: false,
+          ),
+          const TaskRecord(
+            id: 2,
+            title: 'Keep working',
+            statusId: 1,
+            statusName: 'To do',
+            priority: TaskPriority.low,
+            note: '',
+            isArchived: false,
+          ),
+          const TaskRecord(
+            id: 3,
+            title: 'Medium priority work',
+            statusId: 1,
+            statusName: 'To do',
+            priority: TaskPriority.medium,
+            note: '',
+            isArchived: false,
+          ),
+          const TaskRecord(
+            id: 4,
+            title: 'No priority work',
+            statusId: 1,
+            statusName: 'To do',
+            priority: TaskPriority.none,
+            note: '',
+            isArchived: false,
+          ),
+        ]);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+            ),
+          ),
+        ),
+      );
+      final completionCheckbox = find.byKey(const Key('task-completion-1'));
+      final completionAnimation = find.byKey(
+        const Key('task-completion-animation-1'),
+      );
+      await _pumpUntil(tester, completionCheckbox);
+      final renderedCardDecoration = find
+          .descendant(
+            of: completionAnimation,
+            matching: find.byType(DecoratedBox),
+          )
+          .first;
+      Color? renderedCardColor() =>
+          (tester.widget<DecoratedBox>(renderedCardDecoration).decoration
+                  as BoxDecoration)
+              .color;
+      final initialCardColor = renderedCardColor();
+      Color priorityColor(int taskId) =>
+          (tester
+                      .widget<Container>(
+                        find.byKey(Key('task-priority-$taskId')),
+                      )
+                      .decoration!
+                  as BoxDecoration)
+              .color!;
+
+      expect(priorityColor(1), const Color(0xFFD32F2F));
+      expect(priorityColor(2), const Color(0xFF2E7D32));
+      expect(priorityColor(3), const Color(0xFFF9A825));
+      expect(priorityColor(4), const Color(0xFF9E9E9E));
+
+      await tester.tap(completionCheckbox);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(taskRepository.tasks.first.statusName, 'Done');
+      expect(tester.widget<Checkbox>(completionCheckbox).value, isTrue);
+      final transitioningCardColor = renderedCardColor();
+      final completedCardColor =
+          (tester.widget<AnimatedContainer>(completionAnimation).decoration!
+                  as BoxDecoration)
+              .color;
+      expect(transitioningCardColor, isNot(initialCardColor));
+      expect(transitioningCardColor, isNot(completedCardColor));
+      expect(
+        tester.getTopLeft(find.text('Finish first').first).dy,
+        greaterThan(tester.getTopLeft(find.text('Keep working').first).dy),
+      );
+      expect(
+        platformCalls.any(
+          (call) =>
+              call.method == 'SystemSound.play' &&
+              call.arguments == SystemSoundType.alert.toString(),
+        ),
+        isTrue,
+      );
+
+      await tester.tap(completionCheckbox);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(taskRepository.tasks.first.statusName, 'To do');
+      expect(tester.widget<Checkbox>(completionCheckbox).value, isFalse);
+      expect(
+        platformCalls.where((call) => call.method == 'SystemSound.play'),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets('groups project tasks under project headings', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore()
+      ..tasks.addAll([
+        const TaskRecord(
+          id: 1,
+          title: 'Beta work',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.high,
+          note: '',
+          isArchived: false,
+          projectName: 'Beta',
+        ),
+        const TaskRecord(
+          id: 2,
+          title: 'Alpha work',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.high,
+          note: '',
+          isArchived: false,
+          projectName: 'Alpha',
+        ),
+      ]);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.highPriority,
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Project · Alpha'));
+
+    expect(find.text('Project · Alpha'), findsOneWidget);
+    expect(find.text('Project · Beta'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Project · Alpha')).dy,
+      lessThan(tester.getTopLeft(find.text('Project · Beta')).dy),
+    );
+  });
+
+  testWidgets(
+    'standalone Pomodoro defaults to no task and supports selection',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final taskRepository = _MemoryTaskStore()
+        ..tasks.add(
+          const TaskRecord(
+            id: 1,
+            title: 'Pomodoro target',
+            statusId: 1,
+            statusName: 'To do',
+            priority: TaskPriority.medium,
+            note: '',
+            isArchived: false,
+          ),
+        );
+      final sessionRepository = _MemorySessionStore();
+      final sessionCoordinator = _coordinator(sessionRepository);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: sessionCoordinator,
+              section: TaskWorkspaceSection.pomodoro,
+            ),
+          ),
+        ),
+      );
+      final taskSelector = find.byKey(const Key('pomodoro-task-selector'));
+      await _pumpUntil(tester, taskSelector);
+
+      expect(
+        tester.widget<DropdownButtonFormField<int?>>(taskSelector).initialValue,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<DropdownButton<SessionMode>>(
+              find.byKey(const Key('session-mode-dropdown')),
+            )
+            .items!
+            .map((item) => item.value),
+        [
+          SessionMode.pomodoroWork,
+          SessionMode.shortBreak,
+          SessionMode.longBreak,
+        ],
+      );
+
+      await tester.tap(find.text('Start session'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(sessionRepository.activeSession?.taskId, isNull);
+
+      await tester.tap(taskSelector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pomodoro target').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Pause'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start for this task'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start a session for another task?'), findsOneWidget);
+      await tester.tap(find.text('Start session').last);
+      await tester.pumpAndSettle();
+
+      expect(sessionRepository.activeSession?.taskId, 1);
+      await sessionCoordinator.dispose();
+    },
+  );
 
   testWidgets('sidebar opens Inbox and routes to task sections', (
     tester,
@@ -1077,6 +1480,9 @@ void main() {
           isArchived: false,
         ),
       ]);
+    final project = (await taskRepository.getProjects()).singleWhere(
+      (item) => item.name == 'Launch',
+    );
     final sessionStore = _MemorySessionStore();
     final recentSession = await sessionStore.startSession(
       taskId: 2,
@@ -1104,7 +1510,7 @@ void main() {
     expect(find.text('Due today work'), findsOneWidget);
     expect(find.text('Undated inbox work'), findsWidgets);
     expect(find.text('Project work'), findsNothing);
-    expect(find.text('Completed work'), findsNothing);
+    expect(find.text('Completed work'), findsOneWidget);
     expect(find.textContaining('Stopwatch · completed'), findsOneWidget);
 
     await tester.tap(
@@ -1136,7 +1542,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Project work'), findsOneWidget);
+    await _pumpUntil(tester, find.byKey(Key('project-open-${project.id}')));
+    await tester.tap(find.byKey(Key('project-open-${project.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Project work'), findsWidgets);
     expect(find.text('High priority work'), findsNothing);
   });
 
@@ -1230,7 +1639,102 @@ class _MemoryTaskStore implements TaskStore {
     TaskStatus(id: 3, name: 'Done', sortOrder: 2),
   ];
   final tasks = <TaskRecord>[];
+  final projects = <ProjectRecord>[];
+  final projectSections = <ProjectSectionRecord>[];
   var _nextId = 1;
+  var _nextProjectId = 1;
+  var _nextProjectSectionId = 1;
+
+  @override
+  Future<List<ProjectRecord>> getProjects() async {
+    for (var index = 0; index < tasks.length; index++) {
+      final task = tasks[index];
+      if (task.projectId == null && task.projectName != null) {
+        final project = _projectForName(task.projectName!);
+        final section = _sectionsFor(project.id).first;
+        tasks[index] = TaskRecord(
+          id: task.id,
+          title: task.title,
+          statusId: task.statusId,
+          statusName: task.statusName,
+          priority: task.priority,
+          note: task.note,
+          isArchived: task.isArchived,
+          dueDate: task.dueDate,
+          reminderAt: task.reminderAt,
+          projectId: project.id,
+          projectName: project.name,
+          projectSectionId: section.id,
+          projectSectionName: section.name,
+          tags: task.tags,
+        );
+      }
+    }
+    return List.unmodifiable(projects);
+  }
+
+  @override
+  Future<ProjectRecord> createProject({required String name}) async =>
+      _projectForName(name.trim(), createIfMissing: true);
+
+  @override
+  Future<List<ProjectSectionRecord>> getProjectSections(int projectId) async =>
+      _sectionsFor(projectId);
+
+  @override
+  Future<ProjectSectionRecord> createProjectSection({
+    required int projectId,
+    required String name,
+  }) async {
+    final trimmedName = name.trim();
+    if (projectSections.any(
+      (section) =>
+          section.projectId == projectId &&
+          section.name.toLowerCase() == trimmedName.toLowerCase(),
+    )) {
+      throw StateError('A section with this name already exists.');
+    }
+    final sections = _sectionsFor(projectId);
+    final section = ProjectSectionRecord(
+      id: _nextProjectSectionId++,
+      projectId: projectId,
+      name: trimmedName,
+      sortOrder: sections.length,
+    );
+    projectSections.add(section);
+    return section;
+  }
+
+  ProjectRecord _projectForName(String name, {bool createIfMissing = true}) {
+    final normalizedName = name.trim();
+    for (final project in projects) {
+      if (project.name.toLowerCase() == normalizedName.toLowerCase()) {
+        return project;
+      }
+    }
+    if (!createIfMissing) {
+      throw StateError('The selected project does not exist.');
+    }
+    final project = ProjectRecord(id: _nextProjectId++, name: normalizedName);
+    projects.add(project);
+    for (final sectionName in ['To do', 'In progress', 'Done']) {
+      projectSections.add(
+        ProjectSectionRecord(
+          id: _nextProjectSectionId++,
+          projectId: project.id,
+          name: sectionName,
+          sortOrder: projectSections
+              .where((section) => section.projectId == project.id)
+              .length,
+        ),
+      );
+    }
+    return project;
+  }
+
+  List<ProjectSectionRecord> _sectionsFor(int projectId) => projectSections
+      .where((section) => section.projectId == projectId)
+      .toList(growable: false);
 
   @override
   Future<List<TaskStatus>> getStatuses() async => statuses;
@@ -1259,9 +1763,25 @@ class _MemoryTaskStore implements TaskStore {
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
+    int? projectId,
+    int? projectSectionId,
   }) async {
     _throwWriteError();
     final status = statuses.firstWhere((item) => item.id == (statusId ?? 1));
+    final project = projectId != null
+        ? projects.firstWhere((item) => item.id == projectId)
+        : projectName == null
+        ? null
+        : _projectForName(projectName);
+    if (projectSectionId != null && project == null) {
+      throw ArgumentError('A project section requires a project.');
+    }
+    final section = project == null
+        ? null
+        : projectSectionId == null
+        ? _sectionsFor(project.id).first
+        : _sectionsFor(project.id)
+              .firstWhere((item) => item.id == projectSectionId);
     final task = TaskRecord(
       id: _nextId++,
       title: title.trim(),
@@ -1273,7 +1793,10 @@ class _MemoryTaskStore implements TaskStore {
       dueDate: dueDate == null
           ? null
           : DateTime(dueDate.year, dueDate.month, dueDate.day),
-      projectName: projectName,
+      projectId: project?.id,
+      projectName: project?.name,
+      projectSectionId: section?.id,
+      projectSectionName: section?.name,
     );
     tasks.add(task);
     return task;
@@ -1291,6 +1814,7 @@ class _MemoryTaskStore implements TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
+    int? projectSectionId,
     List<String>? tags,
   }) async {
     _throwWriteError();
@@ -1299,6 +1823,25 @@ class _MemoryTaskStore implements TaskStore {
       throw TaskNotFoundException(taskId);
     }
     final previous = tasks[taskIndex];
+    final project = projectName != null
+        ? _projectForName(projectName)
+        : clearProject
+        ? null
+        : previous.projectId == null
+        ? null
+        : projects.firstWhere((item) => item.id == previous.projectId);
+    if (projectSectionId != null && project == null) {
+      throw ArgumentError('A project section requires a project.');
+    }
+    final section = project == null
+        ? null
+        : projectSectionId == null
+        ? project.id == previous.projectId
+              ? _sectionsFor(project.id)
+                    .firstWhere((item) => item.id == previous.projectSectionId)
+              : _sectionsFor(project.id).first
+        : _sectionsFor(project.id)
+              .firstWhere((item) => item.id == projectSectionId);
     final status = statuses.firstWhere(
       (item) => item.id == (statusId ?? previous.statusId),
     );
@@ -1321,9 +1864,10 @@ class _MemoryTaskStore implements TaskStore {
       isArchived: previous.isArchived,
       dueDate: clearDueDate ? null : dueDate ?? previous.dueDate,
       reminderAt: clearReminderAt ? null : reminderAt ?? previous.reminderAt,
-      projectName: clearProject
-          ? null
-          : projectName?.trim() ?? previous.projectName,
+      projectId: project?.id,
+      projectName: project?.name,
+      projectSectionId: section?.id,
+      projectSectionName: section?.name,
       tags: tags == null ? previous.tags : normalizedTags.values.toList(),
     );
   }
@@ -1346,7 +1890,10 @@ class _MemoryTaskStore implements TaskStore {
       isArchived: previous.isArchived,
       dueDate: previous.dueDate,
       reminderAt: previous.reminderAt,
+      projectId: previous.projectId,
       projectName: previous.projectName,
+      projectSectionId: previous.projectSectionId,
+      projectSectionName: previous.projectSectionName,
       tags: previous.tags,
     );
   }
@@ -1369,7 +1916,10 @@ class _MemoryTaskStore implements TaskStore {
       isArchived: archived,
       dueDate: task.dueDate,
       reminderAt: task.reminderAt,
+      projectId: task.projectId,
       projectName: task.projectName,
+      projectSectionId: task.projectSectionId,
+      projectSectionName: task.projectSectionName,
       tags: task.tags,
     );
   }
@@ -1456,7 +2006,7 @@ class _MemorySessionStore implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int taskId,
+    required int? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

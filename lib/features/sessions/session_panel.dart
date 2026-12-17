@@ -20,10 +20,11 @@ class SessionPanel extends StatelessWidget {
     required this.onFinish,
     required this.onDiscard,
     required this.onSavePomodoroSettings,
+    this.pomodoroOnly = false,
     super.key,
   });
 
-  final int selectedTaskId;
+  final int? selectedTaskId;
   final SessionRecord? activeSession;
   final SessionMode? recommendedNextMode;
   final SessionMode selectedSessionMode;
@@ -39,6 +40,7 @@ class SessionPanel extends StatelessWidget {
   final ValueChanged<int> onFinish;
   final ValueChanged<SessionRecord> onDiscard;
   final VoidCallback onSavePomodoroSettings;
+  final bool pomodoroOnly;
 
   @override
   Widget build(BuildContext context) {
@@ -83,7 +85,7 @@ class SessionPanel extends StatelessWidget {
           if (activeSession != null) ...[
             const SizedBox(height: 12),
             Text(
-              'Session for ${activeSession.taskTitle} · '
+              'Session for ${activeSession.taskId == null ? 'No task' : activeSession.taskTitle} · '
               '${_sessionModeLabel(activeSession.mode)}',
             ),
             const SizedBox(height: 4),
@@ -119,7 +121,11 @@ class SessionPanel extends StatelessWidget {
                     activeSession.taskId != selectedTaskId)
                   FilledButton.tonal(
                     onPressed: onStart,
-                    child: const Text('Start for this task'),
+                    child: Text(
+                      selectedTaskId == null
+                          ? 'Start without a task'
+                          : 'Start for this task',
+                    ),
                   ),
                 FilledButton.tonal(
                   onPressed: () => onFinish(activeSession.id),
@@ -151,27 +157,19 @@ class SessionPanel extends StatelessWidget {
                 DropdownButton<SessionMode>(
                   key: const Key('session-mode-dropdown'),
                   value: selectedSessionMode,
-                  items: const [
-                    DropdownMenuItem(
-                      value: SessionMode.pomodoroWork,
-                      child: Text('Pomodoro work'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.shortBreak,
-                      child: Text('Short break'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.longBreak,
-                      child: Text('Long break'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.stopwatch,
-                      child: Text('Stopwatch'),
-                    ),
-                    DropdownMenuItem(
-                      value: SessionMode.countdown,
-                      child: Text('Countdown'),
-                    ),
+                  items: [
+                    for (final mode
+                        in pomodoroOnly
+                            ? const [
+                                SessionMode.pomodoroWork,
+                                SessionMode.shortBreak,
+                                SessionMode.longBreak,
+                              ]
+                            : SessionMode.values)
+                      DropdownMenuItem(
+                        value: mode,
+                        child: Text(_sessionModeLabel(mode)),
+                      ),
                   ],
                   onChanged: (mode) {
                     if (mode != null) {

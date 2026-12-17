@@ -34,7 +34,7 @@ class SessionRecord {
   });
 
   final int id;
-  final int taskId;
+  final int? taskId;
   final String taskTitle;
   final SessionMode mode;
   final SessionStatus status;
@@ -54,7 +54,7 @@ class SessionRecord {
 
   factory SessionRecord.fromRow(Map<String, Object?> row) => SessionRecord(
     id: row['id']! as int,
-    taskId: row['task_id']! as int,
+    taskId: row['task_id'] as int?,
     taskTitle: row['task_title']! as String,
     mode: SessionMode.fromDatabaseValue(row['mode']! as String),
     status: SessionStatus.values.byName(row['status']! as String),
@@ -80,7 +80,7 @@ abstract interface class SessionStore {
   Future<int> getCompletedPomodoroWorkSessionCount();
 
   Future<SessionRecord> startSession({
-    required int taskId,
+    required int? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,
@@ -167,7 +167,7 @@ class SessionRepository implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int taskId,
+    required int? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

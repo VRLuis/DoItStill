@@ -105,6 +105,79 @@ void main() {
     expect(updatedTask.tags, isEmpty);
   });
 
+  test(
+    'persists projects, board sections, and task section assignments',
+    () async {
+      final project = await tasks.createProject(name: 'Product launch');
+      final sections = await tasks.getProjectSections(project.id);
+
+      expect(sections.map((section) => section.name), [
+        'To do',
+        'In progress',
+        'Done',
+      ]);
+      final reviewSection = await tasks.createProjectSection(
+        projectId: project.id,
+        name: 'Review',
+      );
+      final task = await tasks.createTask(
+        title: 'Review launch plan',
+        projectId: project.id,
+        projectSectionId: reviewSection.id,
+      );
+
+      expect(task.projectName, project.name);
+      expect(task.projectId, project.id);
+      expect(task.projectSectionId, reviewSection.id);
+      expect(task.projectSectionName, 'Review');
+      expect((await tasks.getProjects()).map((project) => project.name), [
+        'Product launch',
+      ]);
+
+      await tasks.updateTask(task.id, projectSectionId: sections[1].id);
+      final movedTask = (await tasks.getTask(task.id))!;
+      expect(movedTask.projectSectionId, sections[1].id);
+      expect(movedTask.projectSectionName, 'In progress');
+
+      final anotherProject = await tasks.createProject(name: 'Another project');
+      final anotherProjectSection = (await tasks.getProjectSections(
+        anotherProject.id,
+      )).first;
+      await expectLater(
+        tasks.updateTask(task.id, projectSectionId: anotherProjectSection.id),
+        throwsArgumentError,
+      );
+      expect((await tasks.getTask(task.id))?.projectSectionId, sections[1].id);
+    },
+  );
+
+  test('sorts completed tasks after active tasks', () async {
+    final statuses = await tasks.getStatuses();
+    final completed = await tasks.createTask(
+      title: 'Completed first',
+      priority: TaskPriority.high,
+    );
+    await tasks.createTask(title: 'Active task', priority: TaskPriority.low);
+    await tasks.updateTask(completed.id, statusId: statuses.last.id);
+
+    expect((await tasks.getTasks()).map((task) => task.title), [
+      'Active task',
+      'Completed first',
+    ]);
+  });
+
+  test('supports a zero-priority task', () async {
+    final noPriority = TaskPriority.values.last;
+    final task = await tasks.createTask(
+      title: 'Unprioritized task',
+      priority: noPriority,
+    );
+
+    expect(noPriority.databaseValue, 'none');
+    expect(task.priority, noPriority);
+    expect((await database.query('tasks')).single['priority'], 'none');
+  });
+
   test('creates task with due date, priority, and project metadata', () async {
     final task = await tasks.createTask(
       title: 'Ship release',

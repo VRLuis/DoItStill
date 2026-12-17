@@ -19,6 +19,21 @@ void main() {
     expect(find.text('Today view'), findsOneWidget);
   });
 
+  testWidgets('sidebar provides a standalone Pomodoro destination', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(const MaterialApp(home: MainShell()));
+
+    expect(find.text('Pomodoro'), findsOneWidget);
+    await tester.tap(find.text('Pomodoro'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pomodoro view'), findsOneWidget);
+  });
+
   testWidgets('compact layout uses bottom navigation', (tester) async {
     await tester.binding.setSurfaceSize(const Size(600, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));

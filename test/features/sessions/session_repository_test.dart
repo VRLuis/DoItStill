@@ -31,6 +31,30 @@ void main() {
     await temporaryDirectory.delete(recursive: true);
   });
 
+  test('stores and restores a session without a linked task', () async {
+    final session = await sessions.startSession(
+      taskId: null,
+      taskTitle: 'No task',
+      mode: SessionMode.pomodoroWork,
+      targetSeconds: 1500,
+    );
+
+    expect(session.taskId, isNull);
+    expect((await sessions.getRecentSessions()).single.taskTitle, 'No task');
+
+    await database.close();
+    database = await localDatabase.open();
+    sessions = SessionRepository(
+      localDatabase: localDatabase,
+      database: database,
+      clock: () => now,
+    );
+
+    final restored = await sessions.getActiveSession();
+    expect(restored?.taskId, isNull);
+    expect(restored?.taskTitle, 'No task');
+  });
+
   test(
     'pause, resume, finish, and reopen without duplicating elapsed time',
     () async {

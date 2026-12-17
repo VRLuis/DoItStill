@@ -1,0 +1,630 @@
+import 'package:flutter/material.dart';
+
+import 'task_repository.dart';
+
+enum ProjectWorkspaceView { list, kanban }
+
+class ProjectWorkspacePane extends StatelessWidget {
+  const ProjectWorkspacePane({
+    required this.projects,
+    required this.selectedProject,
+    required this.view,
+    required this.isLoading,
+    required this.loadError,
+    required this.listContent,
+    required this.kanbanContent,
+    required this.onProjectSelected,
+    required this.onProjectBack,
+    required this.onViewChanged,
+    required this.onCreateProject,
+    required this.onRetryLoad,
+    super.key,
+  });
+
+  final List<ProjectRecord> projects;
+  final ProjectRecord? selectedProject;
+  final ProjectWorkspaceView view;
+  final bool isLoading;
+  final String? loadError;
+  final Widget listContent;
+  final Widget kanbanContent;
+  final ValueChanged<ProjectRecord> onProjectSelected;
+  final VoidCallback onProjectBack;
+  final ValueChanged<ProjectWorkspaceView> onViewChanged;
+  final ValueChanged<String> onCreateProject;
+  final VoidCallback onRetryLoad;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedProject = this.selectedProject;
+    if (selectedProject == null) {
+      return _buildProjectList(context);
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+          child: Row(
+            children: [
+              IconButton(
+                key: const Key('projects-back-button'),
+                tooltip: 'All projects',
+                onPressed: onProjectBack,
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      selectedProject.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      'Project workspace',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SegmentedButton<ProjectWorkspaceView>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: ProjectWorkspaceView.list,
+                    icon: Icon(Icons.view_list_outlined),
+                    label: Text('List'),
+                  ),
+                  ButtonSegment(
+                    value: ProjectWorkspaceView.kanban,
+                    icon: Icon(Icons.view_kanban_outlined),
+                    label: Text('Kanban'),
+                  ),
+                ],
+                selected: {view},
+                onSelectionChanged: (selection) =>
+                    onViewChanged(selection.first),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: view == ProjectWorkspaceView.list
+              ? listContent
+              : kanbanContent,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildProjectList(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Projects',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Keep related tasks together.',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              FilledButton.icon(
+                key: const Key('projects-create-button'),
+                onPressed: () => _requestProjectCreation(context),
+                icon: const Icon(Icons.add),
+                label: const Text('New project'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(child: _buildProjectListBody(context)),
+      ],
+    );
+  }
+
+  Widget _buildProjectListBody(BuildContext context) {
+    if (isLoading && projects.isEmpty) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (loadError != null && projects.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(loadError!, textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            FilledButton.tonal(
+              onPressed: onRetryLoad,
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (projects.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'No projects yet. Create one to start organizing tasks and a board.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
+      itemCount: projects.length,
+      separatorBuilder: (context, index) => const SizedBox(height: 8),
+      itemBuilder: (context, index) {
+        final project = projects[index];
+        return Card(
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            key: Key('project-open-${project.id}'),
+            leading: Icon(
+              Icons.folder_outlined,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: Text(project.name),
+            subtitle: const Text('Open project workspace'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => onProjectSelected(project),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _requestProjectCreation(BuildContext context) async {
+    final name = await _showNameDialog(
+      context,
+      title: 'Create project',
+      fieldLabel: 'Project name',
+      fieldKey: const Key('project-name-field'),
+      submitLabel: 'Create project',
+      submitKey: const Key('project-create-submit'),
+    );
+    if (name != null) {
+      onCreateProject(name);
+    }
+  }
+}
+
+class ProjectKanbanBoard extends StatelessWidget {
+  const ProjectKanbanBoard({
+    required this.project,
+    required this.sections,
+    required this.tasks,
+    required this.selectedTaskId,
+    required this.onCreateSection,
+    required this.onCreateTask,
+    required this.onTaskSelected,
+    required this.onTaskCompletionChanged,
+    required this.onTaskMoved,
+    super.key,
+  });
+
+  final ProjectRecord project;
+  final List<ProjectSectionRecord> sections;
+  final List<TaskRecord> tasks;
+  final int? selectedTaskId;
+  final ValueChanged<String> onCreateSection;
+  final ValueChanged<ProjectSectionRecord> onCreateTask;
+  final ValueChanged<TaskRecord> onTaskSelected;
+  final void Function(TaskRecord, bool) onTaskCompletionChanged;
+  final void Function(TaskRecord, ProjectSectionRecord) onTaskMoved;
+
+  @override
+  Widget build(BuildContext context) {
+    final unassignedTasks = tasks
+        .where((task) => task.projectSectionId == null)
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Row(
+            children: [
+              Text(
+                '${sections.length} sections',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Spacer(),
+              OutlinedButton.icon(
+                key: const Key('projects-add-section-button'),
+                onPressed: () => _requestSectionCreation(context),
+                icon: const Icon(Icons.add),
+                label: const Text('Add section'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: sections.isEmpty
+              ? Center(
+                  child: FilledButton.icon(
+                    onPressed: () => _requestSectionCreation(context),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Create first section'),
+                  ),
+                )
+              : SingleChildScrollView(
+                  key: const Key('project-kanban-board'),
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final section in sections) ...[
+                        _buildSectionColumn(
+                          context,
+                          section,
+                          tasks
+                              .where(
+                                (task) => task.projectSectionId == section.id,
+                              )
+                              .toList(growable: false),
+                        ),
+                        const SizedBox(width: 12),
+                      ],
+                      if (unassignedTasks.isNotEmpty)
+                        _buildSectionColumn(context, null, unassignedTasks),
+                    ],
+                  ),
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSectionColumn(
+    BuildContext context,
+    ProjectSectionRecord? section,
+    List<TaskRecord> sectionTasks,
+  ) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final sectionName = section?.name ?? 'Unassigned';
+    final content = Container(
+      width: 276,
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    sectionName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${sectionTasks.length}',
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1),
+          Expanded(
+            child: sectionTasks.isEmpty
+                ? Center(
+                    child: Text(
+                      'No tasks in this section',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: colorScheme.onSurfaceVariant),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: sectionTasks.length,
+                    separatorBuilder: (context, index) =>
+                        const SizedBox(height: 6),
+                    itemBuilder: (context, index) =>
+                        _buildTaskCard(context, sectionTasks[index]),
+                  ),
+          ),
+          if (section != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              child: TextButton.icon(
+                key: Key('project-section-create-task-${section.id}'),
+                onPressed: () => onCreateTask(section),
+                icon: const Icon(Icons.add),
+                label: const Text('Add task'),
+                style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (section == null) {
+      return content;
+    }
+    return DragTarget<TaskRecord>(
+      onWillAcceptWithDetails: (details) =>
+          details.data.projectId == project.id &&
+          details.data.projectSectionId != section.id,
+      onAcceptWithDetails: (details) => onTaskMoved(details.data, section),
+      builder: (context, candidates, rejected) => AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          border: candidates.isEmpty
+              ? null
+              : Border.all(color: colorScheme.primary, width: 2),
+        ),
+        child: content,
+      ),
+    );
+  }
+
+  Widget _buildTaskCard(BuildContext context, TaskRecord task) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final completionAnimationDuration = MediaQuery.of(context).disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 350);
+    final priorityColor = switch (task.priority) {
+      TaskPriority.high => const Color(0xFFD32F2F),
+      TaskPriority.medium => const Color(0xFFF9A825),
+      TaskPriority.low => const Color(0xFF2E7D32),
+      TaskPriority.none => const Color(0xFF9E9E9E),
+    };
+    final priorityDescription = switch (task.priority) {
+      TaskPriority.high => 'High priority',
+      TaskPriority.medium => 'Medium priority',
+      TaskPriority.low => 'Low priority',
+      TaskPriority.none => 'No priority',
+    };
+    final card = AnimatedContainer(
+      key: Key('project-task-completion-animation-${task.id}'),
+      duration: completionAnimationDuration,
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: task.id == selectedTaskId
+            ? colorScheme.primaryContainer
+            : task.isCompleted
+            ? colorScheme.surfaceContainerHighest
+            : colorScheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: task.isCompleted
+              ? colorScheme.primary.withValues(alpha: 0.3)
+              : colorScheme.outlineVariant.withValues(alpha: 0.5),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          key: Key('project-task-card-${task.id}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => onTaskSelected(task),
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Tooltip(
+                  message: priorityDescription,
+                  child: Semantics(
+                    label: priorityDescription,
+                    child: Container(
+                      key: Key('project-task-priority-${task.id}'),
+                      width: 4,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: priorityColor,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Checkbox(
+                  key: Key('project-task-completion-${task.id}'),
+                  value: task.isCompleted,
+                  semanticLabel: task.isCompleted
+                      ? 'Mark ${task.title} as not complete'
+                      : 'Mark ${task.title} as complete',
+                  onChanged: (value) {
+                    if (value != null) {
+                      onTaskCompletionChanged(task, value);
+                    }
+                  },
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      AnimatedDefaultTextStyle(
+                        duration: completionAnimationDuration,
+                        curve: Curves.easeOutCubic,
+                        style:
+                            Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              color: task.isCompleted
+                                  ? colorScheme.onSurfaceVariant
+                                  : null,
+                              decoration: task.isCompleted
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ) ??
+                            const TextStyle(),
+                        child: Text(task.title),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '${task.statusName} · ${task.priority.label}',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                if (sections.length > 1)
+                  PopupMenuButton<ProjectSectionRecord>(
+                    key: Key('project-task-move-${task.id}'),
+                    tooltip: 'Move task to another section',
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (section) => onTaskMoved(task, section),
+                    itemBuilder: (context) => [
+                      for (final section in sections)
+                        if (section.id != task.projectSectionId)
+                          PopupMenuItem(
+                            value: section,
+                            child: Text('Move to ${section.name}'),
+                          ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    return Draggable<TaskRecord>(
+      data: task,
+      feedback: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(width: 276, child: card),
+      ),
+      childWhenDragging: Opacity(opacity: 0.35, child: card),
+      child: card,
+    );
+  }
+
+  Future<void> _requestSectionCreation(BuildContext context) async {
+    final name = await _showNameDialog(
+      context,
+      title: 'Add board section',
+      fieldLabel: 'Section name',
+      fieldKey: const Key('project-section-name-field'),
+      submitLabel: 'Add section',
+      submitKey: const Key('project-section-create-submit'),
+    );
+    if (name != null) {
+      onCreateSection(name);
+    }
+  }
+}
+
+Future<String?> _showNameDialog(
+  BuildContext context, {
+  required String title,
+  required String fieldLabel,
+  required Key fieldKey,
+  required String submitLabel,
+  required Key submitKey,
+}) => showDialog<String>(
+  context: context,
+  builder: (context) => _NameDialog(
+    title: title,
+    fieldLabel: fieldLabel,
+    fieldKey: fieldKey,
+    submitLabel: submitLabel,
+    submitKey: submitKey,
+  ),
+);
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.fieldLabel,
+    required this.fieldKey,
+    required this.submitLabel,
+    required this.submitKey,
+  });
+
+  final String title;
+  final String fieldLabel;
+  final Key fieldKey;
+  final String submitLabel;
+  final Key submitKey;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isNotEmpty) {
+      Navigator.of(context).pop(name);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      key: widget.fieldKey,
+      autofocus: true,
+      controller: _controller,
+      decoration: InputDecoration(labelText: widget.fieldLabel),
+      onSubmitted: (_) => _submit(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        key: widget.submitKey,
+        onPressed: _submit,
+        child: Text(widget.submitLabel),
+      ),
+    ],
+  );
+}

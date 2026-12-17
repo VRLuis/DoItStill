@@ -74,7 +74,7 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 6;
+  static const int _schemaVersion = 8;
   static const String _jsonFormat = 'do_right_now_database';
   static const Map<String, Object?> _defaultSessionSettingsRow = {
     'id': 1,
@@ -94,6 +94,11 @@ class LocalDatabase {
     'mini_player_opacity': 0.9,
     'global_shortcut': 'Ctrl+Shift+N',
   };
+  static const List<String> _defaultProjectSectionNames = [
+    'To do',
+    'In progress',
+    'Done',
+  ];
   static const List<String> _schemaOneTables = [
     'task_statuses',
     'projects',
@@ -107,7 +112,22 @@ class LocalDatabase {
     ..._schemaOneTables,
     'session_settings',
   ];
-  static const List<String> _tableOrder = [..._schemaTwoTables, 'app_settings'];
+  static const List<String> _schemaSevenTables = [
+    ..._schemaTwoTables,
+    'app_settings',
+  ];
+  static const List<String> _tableOrder = [
+    'task_statuses',
+    'projects',
+    'project_sections',
+    'tags',
+    'tasks',
+    'notes',
+    'task_tags',
+    'sessions',
+    'session_settings',
+    'app_settings',
+  ];
 
   final Directory? _supportDirectory;
   final DatabaseFactory _databaseFactory;
@@ -389,6 +409,7 @@ class LocalDatabase {
         tableNames: switch (schemaVersion) {
           1 => _schemaOneTables,
           2 => _schemaTwoTables,
+          <= 7 => _schemaSevenTables,
           _ => _tableOrder,
         },
       );
@@ -451,6 +472,7 @@ class LocalDatabase {
     final expectedTables = switch (schemaVersion) {
       1 => _schemaOneTables,
       2 => _schemaTwoTables,
+      <= 7 => _schemaSevenTables,
       _ => _tableOrder,
     };
 
@@ -484,6 +506,35 @@ class LocalDatabase {
       restoredTables['app_settings'] = [
         Map<String, Object?>.from(_defaultAppSettingsRow),
       ];
+    }
+    if (schemaVersion < 8) {
+      var sectionId = 0;
+      final sections = <Map<String, Object?>>[];
+      final defaultSectionByProject = <int, int>{};
+      for (final project in restoredTables['projects']!) {
+        final projectId = project['id']! as int;
+        for (
+          var index = 0;
+          index < _defaultProjectSectionNames.length;
+          index++
+        ) {
+          sectionId++;
+          sections.add({
+            'id': sectionId,
+            'project_id': projectId,
+            'name': _defaultProjectSectionNames[index],
+            'sort_order': index,
+          });
+          if (index == 0) {
+            defaultSectionByProject[projectId] = sectionId;
+          }
+        }
+      }
+      restoredTables['project_sections'] = sections;
+      for (final task in restoredTables['tasks']!) {
+        task['project_section_id'] =
+            defaultSectionByProject[task['project_id'] as int?];
+      }
     }
     return restoredTables;
   }
@@ -715,6 +766,10 @@ class LocalDatabase {
         await _createSchemaV5(database);
       case 5:
         await _createSchemaV6(database);
+      case 6:
+        await _createSchemaV7(database);
+      case 7:
+        await _createSchemaV8(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -879,6 +934,174 @@ class LocalDatabase {
       ADD COLUMN global_shortcut TEXT DEFAULT 'Ctrl+Shift+N'
         CHECK (global_shortcut IS NULL OR length(trim(global_shortcut)) > 0)
     ''');
+  }
+
+  Future<void> _createSchemaV7(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE tasks_v7 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL CHECK (length(trim(title)) > 0),
+        status_id INTEGER NOT NULL REFERENCES task_statuses(id) ON DELETE RESTRICT,
+        priority TEXT NOT NULL DEFAULT 'medium'
+          CHECK (priority IN ('high', 'medium', 'low', 'none')),
+        due_date TEXT,
+        reminder_at TEXT,
+        project_id INTEGER REFERENCES projects(id) ON DELETE RESTRICT,
+        archived_at TEXT,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )
+    ''');
+    await database.execute('''
+      INSERT INTO tasks_v7 (
+        id, title, status_id, priority, due_date, reminder_at, project_id,
+        archived_at, created_at, updated_at
+      )
+      SELECT id, title, status_id, priority, due_date, reminder_at, project_id,
+        archived_at, created_at, updated_at
+      FROM tasks
+    ''');
+    await database.execute(
+      'CREATE TABLE notes_v7_backup AS SELECT * FROM notes',
+    );
+    await database.execute(
+      'CREATE TABLE task_tags_v7_backup AS SELECT * FROM task_tags',
+    );
+    await database.execute('DROP TABLE notes');
+    await database.execute('DROP TABLE task_tags');
+    await database.execute('DROP TABLE tasks');
+    await database.execute('ALTER TABLE tasks_v7 RENAME TO tasks');
+    await database.execute('''
+      CREATE TABLE notes (
+        task_id INTEGER PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+        markdown TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      )
+    ''');
+    await database.execute('''
+      INSERT INTO notes (task_id, markdown, created_at, updated_at)
+      SELECT task_id, markdown, created_at, updated_at FROM notes_v7_backup
+    ''');
+    await database.execute('''
+      CREATE TABLE task_tags (
+        task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+        tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+        PRIMARY KEY (task_id, tag_id)
+      )
+    ''');
+    await database.execute('''
+      INSERT INTO task_tags (task_id, tag_id)
+      SELECT task_id, tag_id FROM task_tags_v7_backup
+    ''');
+    await database.execute('DROP TABLE notes_v7_backup');
+    await database.execute('DROP TABLE task_tags_v7_backup');
+    await database.execute('''
+      CREATE TABLE sessions_v7 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER,
+        task_title TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (
+          mode IN ('pomodoro_work', 'short_break', 'long_break', 'stopwatch', 'countdown')
+        ),
+        target_seconds INTEGER,
+        status TEXT NOT NULL CHECK (status IN ('running', 'paused', 'completed')),
+        started_at TEXT NOT NULL,
+        active_since TEXT,
+        ended_at TEXT,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_seconds >= 0),
+        CHECK (
+          (mode = 'stopwatch' AND target_seconds IS NULL) OR
+          (mode <> 'stopwatch' AND target_seconds IS NOT NULL AND target_seconds > 0)
+        ),
+        CHECK (
+          (status = 'running' AND active_since IS NOT NULL AND ended_at IS NULL) OR
+          (status = 'paused' AND active_since IS NULL AND ended_at IS NULL) OR
+          (status = 'completed' AND active_since IS NULL AND ended_at IS NOT NULL)
+        )
+      )
+    ''');
+    await database.execute('''
+      INSERT INTO sessions_v7 (
+        id, task_id, task_title, mode, target_seconds, status, started_at,
+        active_since, ended_at, elapsed_seconds
+      )
+      SELECT id, task_id, task_title, mode, target_seconds, status, started_at,
+        active_since, ended_at, elapsed_seconds
+      FROM sessions
+    ''');
+    await database.execute('DROP TABLE sessions');
+    await database.execute('ALTER TABLE sessions_v7 RENAME TO sessions');
+  }
+
+  Future<void> _createSchemaV8(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS project_sections (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+        sort_order INTEGER NOT NULL,
+        UNIQUE (project_id, name COLLATE NOCASE)
+      )
+    ''');
+    final taskColumns = await database.rawQuery('PRAGMA table_info(tasks)');
+    if (!taskColumns.any((column) => column['name'] == 'project_section_id')) {
+      await database.execute('''
+        ALTER TABLE tasks
+        ADD COLUMN project_section_id INTEGER
+          REFERENCES project_sections(id) ON DELETE SET NULL
+      ''');
+    }
+
+    final projects = await database.query('projects', columns: ['id']);
+    for (final project in projects) {
+      final projectId = project['id']! as int;
+      final existingSections = await database.query(
+        'project_sections',
+        columns: ['id'],
+        where: 'project_id = ?',
+        whereArgs: [projectId],
+        limit: 1,
+      );
+      if (existingSections.isEmpty) {
+        for (
+          var index = 0;
+          index < _defaultProjectSectionNames.length;
+          index++
+        ) {
+          await database.insert('project_sections', {
+            'project_id': projectId,
+            'name': _defaultProjectSectionNames[index],
+            'sort_order': index,
+          });
+        }
+      }
+      final defaultSections = await database.query(
+        'project_sections',
+        columns: ['id'],
+        where: 'project_id = ? AND name = ? COLLATE NOCASE',
+        whereArgs: [projectId, _defaultProjectSectionNames.first],
+        limit: 1,
+      );
+      final firstSections = defaultSections.isEmpty
+          ? await database.query(
+              'project_sections',
+              columns: ['id'],
+              where: 'project_id = ?',
+              whereArgs: [projectId],
+              orderBy: 'sort_order, id',
+              limit: 1,
+            )
+          : defaultSections;
+      if (firstSections.isNotEmpty) {
+        await database.update(
+          'tasks',
+          {'project_section_id': firstSections.single['id']},
+          where: 'project_id = ? AND project_section_id IS NULL',
+          whereArgs: [projectId],
+        );
+      }
+    }
   }
 
   static DatabaseFactory _createDesktopDatabaseFactory() {

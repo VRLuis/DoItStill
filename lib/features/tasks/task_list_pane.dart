@@ -22,14 +22,16 @@ class TaskListPane extends StatelessWidget {
     required this.isLoading,
     required this.loadError,
     required this.scrollController,
-    required this.onCreateTask,
     required this.onArchivedVisibilityChanged,
     required this.onDateFilterChanged,
     required this.onProjectFilterChanged,
     required this.onTagFilterChanged,
     required this.onTaskSelected,
     required this.onQuickPlay,
+    required this.onTaskCompletionChanged,
     required this.onRetryLoad,
+    this.groupTasksByProject = true,
+    this.showProjectFilter = true,
     super.key,
   });
 
@@ -48,18 +50,21 @@ class TaskListPane extends StatelessWidget {
   final bool isLoading;
   final String? loadError;
   final ScrollController scrollController;
-  final VoidCallback onCreateTask;
+  final bool groupTasksByProject;
+  final bool showProjectFilter;
   final ValueChanged<bool> onArchivedVisibilityChanged;
   final ValueChanged<TaskListFilter?> onDateFilterChanged;
   final ValueChanged<String?> onProjectFilterChanged;
   final ValueChanged<String?> onTagFilterChanged;
   final ValueChanged<TaskRecord> onTaskSelected;
   final ValueChanged<TaskRecord> onQuickPlay;
+  final void Function(TaskRecord, bool) onTaskCompletionChanged;
   final VoidCallback onRetryLoad;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final taskEntries = _buildTaskEntries();
     final emptyTaskItemCount = tasks.isEmpty ? 1 : 0;
     final recentSessionItemCount = isInbox
         ? recentSessions.isEmpty
@@ -91,11 +96,6 @@ class TaskListPane extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
-              IconButton.filledTonal(
-                tooltip: 'Create task',
-                onPressed: onCreateTask,
-                icon: const Icon(Icons.add),
               ),
             ],
           ),
@@ -138,23 +138,24 @@ class TaskListPane extends StatelessWidget {
                       ],
                       onChanged: onDateFilterChanged,
                     ),
-                    DropdownButton<String?>(
-                      key: const Key('task-project-filter'),
-                      isExpanded: true,
-                      value: projectFilter,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('All projects'),
-                        ),
-                        for (final projectName in projectNames)
-                          DropdownMenuItem<String?>(
-                            value: projectName,
-                            child: Text(projectName),
+                    if (showProjectFilter)
+                      DropdownButton<String?>(
+                        key: const Key('task-project-filter'),
+                        isExpanded: true,
+                        value: projectFilter,
+                        items: [
+                          const DropdownMenuItem<String?>(
+                            value: null,
+                            child: Text('All projects'),
                           ),
-                      ],
-                      onChanged: onProjectFilterChanged,
-                    ),
+                          for (final projectName in projectNames)
+                            DropdownMenuItem<String?>(
+                              value: projectName,
+                              child: Text(projectName),
+                            ),
+                        ],
+                        onChanged: onProjectFilterChanged,
+                      ),
                     DropdownButton<String?>(
                       key: const Key('task-tag-filter'),
                       isExpanded: true,
@@ -203,16 +204,27 @@ class TaskListPane extends StatelessWidget {
           Expanded(
             child: ListView.builder(
               controller: scrollController,
+              findChildIndexCallback: (key) {
+                if (key is! ValueKey<int>) {
+                  return null;
+                }
+                final taskIndex = taskEntries.indexWhere(
+                  (entry) => entry.task?.id == key.value,
+                );
+                return taskIndex < 0 ? null : taskIndex + emptyTaskItemCount;
+              },
               itemCount:
-                  emptyTaskItemCount + tasks.length + recentSessionItemCount,
+                  emptyTaskItemCount +
+                  taskEntries.length +
+                  recentSessionItemCount,
               itemBuilder: (context, index) {
                 if (emptyTaskItemCount > 0 && index == 0) {
                   return _buildEmptyState(context);
                 }
 
                 final taskIndex = index - emptyTaskItemCount;
-                if (taskIndex >= tasks.length) {
-                  final recentSessionIndex = taskIndex - tasks.length;
+                if (taskIndex >= taskEntries.length) {
+                  final recentSessionIndex = taskIndex - taskEntries.length;
                   if (recentSessionIndex == 0) {
                     return Padding(
                       padding: const EdgeInsets.fromLTRB(20, 20, 12, 8),
@@ -235,7 +247,20 @@ class TaskListPane extends StatelessWidget {
                   );
                 }
 
-                return _buildTaskTile(context, tasks[taskIndex]);
+                final entry = taskEntries[taskIndex];
+                if (entry.task == null) {
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+                    child: Text(
+                      entry.heading!,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  );
+                }
+                return _buildTaskTile(context, entry.task!);
               },
             ),
           ),
@@ -243,40 +268,75 @@ class TaskListPane extends StatelessWidget {
     );
   }
 
+  List<_TaskListEntry> _buildTaskEntries() {
+    final entries = <_TaskListEntry>[];
+    final activeTasks = tasks.where((task) => !task.isCompleted).toList();
+    final completedTasks = tasks.where((task) => task.isCompleted).toList();
+    if (groupTasksByProject) {
+      _appendProjectGroups(entries, activeTasks);
+    } else {
+      entries.addAll(activeTasks.map(_TaskListEntry.task));
+    }
+    if (completedTasks.isNotEmpty) {
+      entries.add(const _TaskListEntry.heading('Completed'));
+      if (groupTasksByProject) {
+        _appendProjectGroups(entries, completedTasks);
+      } else {
+        entries.addAll(completedTasks.map(_TaskListEntry.task));
+      }
+    }
+    return entries;
+  }
+
+  void _appendProjectGroups(
+    List<_TaskListEntry> entries,
+    List<TaskRecord> groupedTasks,
+  ) {
+    final tasksByProject = <String?, List<TaskRecord>>{};
+    for (final task in groupedTasks) {
+      tasksByProject.putIfAbsent(task.projectName, () => []).add(task);
+    }
+    final projectNames = tasksByProject.keys.toList()
+      ..sort((first, second) {
+        if (first == null) {
+          return second == null ? 0 : 1;
+        }
+        if (second == null) {
+          return -1;
+        }
+        return first.toLowerCase().compareTo(second.toLowerCase());
+      });
+    for (final projectName in projectNames) {
+      entries.add(
+        _TaskListEntry.heading(
+          projectName == null ? 'No project' : 'Project · $projectName',
+        ),
+      );
+      for (final task in tasksByProject[projectName]!) {
+        entries.add(_TaskListEntry.task(task));
+      }
+    }
+  }
+
   Widget _buildEmptyState(BuildContext context) {
     final isEmptyInbox = isInbox;
     final message = isEmptyInbox
-        ? hasAnyTasks
-              ? 'No inbox tasks yet.'
-              : 'No tasks yet. Create one to begin.'
+        ? 'No inbox tasks yet. Use the + button to create one.'
         : hasAnyTasks
         ? 'No tasks match these filters.'
-        : 'No tasks yet. Create one to begin.';
+        : 'No tasks yet. Use the + button to create one.';
 
     return Padding(
       padding: const EdgeInsets.all(20),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            if (isEmptyInbox) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const Key('inbox-empty-create-task'),
-                onPressed: onCreateTask,
-                icon: const Icon(Icons.add),
-                label: const Text('Create task'),
-              ),
-            ],
-          ],
-        ),
-      ),
+      child: Center(child: Text(message, textAlign: TextAlign.center)),
     );
   }
 
   Widget _buildTaskTile(BuildContext context, TaskRecord task) {
     final colorScheme = Theme.of(context).colorScheme;
+    final completionAnimationDuration = MediaQuery.of(context).disableAnimations
+        ? Duration.zero
+        : const Duration(milliseconds: 350);
     final isSelected = task.id == selectedTaskId;
     final subtitle = [task.statusName, task.priority.label];
     if (task.dueDate != null) {
@@ -289,81 +349,136 @@ class TaskListPane extends StatelessWidget {
       subtitle.add(task.tags.join(', '));
     }
     final priorityColor = switch (task.priority) {
-      TaskPriority.high => colorScheme.error,
-      TaskPriority.medium => colorScheme.tertiary,
-      TaskPriority.low => colorScheme.primary,
+      TaskPriority.high => const Color(0xFFD32F2F),
+      TaskPriority.medium => const Color(0xFFF9A825),
+      TaskPriority.low => const Color(0xFF2E7D32),
+      TaskPriority.none => const Color(0xFF9E9E9E),
+    };
+    final priorityDescription = switch (task.priority) {
+      TaskPriority.high => 'High priority',
+      TaskPriority.medium => 'Medium priority',
+      TaskPriority.low => 'Low priority',
+      TaskPriority.none => 'No priority',
     };
 
     return Padding(
+      key: ValueKey<int>(task.id),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: Material(
-        color: isSelected ? colorScheme.primaryContainer : colorScheme.surface,
-        shape: RoundedRectangleBorder(
+      child: AnimatedContainer(
+        key: Key('task-completion-animation-${task.id}'),
+        duration: completionAnimationDuration,
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: isSelected
+              ? colorScheme.primaryContainer
+              : task.isCompleted
+              ? colorScheme.surfaceContainerHighest
+              : colorScheme.surface,
           borderRadius: BorderRadius.circular(14),
-          side: BorderSide(
+          border: Border.all(
             color: isSelected
                 ? colorScheme.primary.withValues(alpha: 0.4)
+                : task.isCompleted
+                ? colorScheme.primary.withValues(alpha: 0.3)
                 : colorScheme.outlineVariant.withValues(alpha: 0.5),
           ),
         ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: () => onTaskSelected(task),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Row(
-              children: [
-                Container(
-                  width: 4,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: priorityColor,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Icon(
-                  task.isArchived
-                      ? Icons.archive_outlined
-                      : Icons.check_circle_outline,
-                  color: isSelected
-                      ? colorScheme.onPrimaryContainer
-                      : colorScheme.onSurfaceVariant,
-                  size: 20,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        task.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall
-                            ?.copyWith(fontWeight: FontWeight.w600),
+        child: Material(
+          color: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => onTaskSelected(task),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Tooltip(
+                    message: priorityDescription,
+                    child: Semantics(
+                      label: priorityDescription,
+                      child: Container(
+                        key: Key('task-priority-${task.id}'),
+                        width: 4,
+                        height: 40,
+                        decoration: BoxDecoration(
+                          color: priorityColor,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
                       ),
-                      const SizedBox(height: 3),
-                      Text(
-                        subtitle.join(' · '),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: colorScheme.onSurfaceVariant),
-                      ),
-                    ],
+                    ),
                   ),
-                ),
-                IconButton(
-                  key: Key('task-quick-play-${task.id}'),
-                  tooltip: 'Quick play: ${task.title}',
-                  onPressed: () => onQuickPlay(task),
-                  icon: Icon(
-                    Icons.play_arrow_rounded,
-                    semanticLabel: 'Quick play: ${task.title}',
+                  const SizedBox(width: 12),
+                  Tooltip(
+                    message: task.isCompleted
+                        ? 'Mark ${task.title} as not complete'
+                        : 'Mark ${task.title} as complete',
+                    child: Checkbox(
+                      key: Key('task-completion-${task.id}'),
+                      value: task.isCompleted,
+                      semanticLabel: task.isCompleted
+                          ? 'Mark ${task.title} as not complete'
+                          : 'Mark ${task.title} as complete',
+                      onChanged: (value) =>
+                          onTaskCompletionChanged(task, value ?? false),
+                    ),
                   ),
-                ),
-              ],
+                  if (task.isArchived)
+                    Icon(
+                      Icons.archive_outlined,
+                      color: colorScheme.onSurfaceVariant,
+                      size: 18,
+                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AnimatedDefaultTextStyle(
+                          duration: completionAnimationDuration,
+                          curve: Curves.easeOutCubic,
+                          style:
+                              Theme.of(context).textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w600,
+                                color: task.isCompleted
+                                    ? colorScheme.onSurfaceVariant
+                                    : null,
+                                decoration: task.isCompleted
+                                    ? TextDecoration.lineThrough
+                                    : null,
+                              ) ??
+                              const TextStyle(),
+                          child: Text(
+                            task.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          subtitle.join(' · '),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('task-quick-play-${task.id}'),
+                    tooltip: 'Quick play: ${task.title}',
+                    onPressed: () => onQuickPlay(task),
+                    icon: Icon(
+                      Icons.play_arrow_rounded,
+                      semanticLabel: 'Quick play: ${task.title}',
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -415,4 +530,13 @@ class TaskListPane extends StatelessWidget {
     }
     return '${minutes}m ${remainingSeconds}s';
   }
+}
+
+class _TaskListEntry {
+  const _TaskListEntry.heading(this.heading) : task = null;
+
+  const _TaskListEntry.task(this.task) : heading = null;
+
+  final String? heading;
+  final TaskRecord? task;
 }

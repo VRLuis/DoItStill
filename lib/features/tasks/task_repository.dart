@@ -5,7 +5,8 @@ import '../persistence/local_database.dart';
 enum TaskPriority {
   high('high'),
   medium('medium'),
-  low('low');
+  low('low'),
+  none('none');
 
   const TaskPriority(this.databaseValue);
 
@@ -15,6 +16,7 @@ enum TaskPriority {
     TaskPriority.high => 'High',
     TaskPriority.medium => 'Medium',
     TaskPriority.low => 'Low',
+    TaskPriority.none => 'None',
   };
 
   static TaskPriority fromDatabaseValue(String value) => TaskPriority.values
@@ -39,6 +41,38 @@ class TaskStatus {
   );
 }
 
+class ProjectRecord {
+  const ProjectRecord({required this.id, required this.name});
+
+  final int id;
+  final String name;
+
+  factory ProjectRecord.fromRow(Map<String, Object?> row) =>
+      ProjectRecord(id: row['id']! as int, name: row['name']! as String);
+}
+
+class ProjectSectionRecord {
+  const ProjectSectionRecord({
+    required this.id,
+    required this.projectId,
+    required this.name,
+    required this.sortOrder,
+  });
+
+  final int id;
+  final int projectId;
+  final String name;
+  final int sortOrder;
+
+  factory ProjectSectionRecord.fromRow(Map<String, Object?> row) =>
+      ProjectSectionRecord(
+        id: row['id']! as int,
+        projectId: row['project_id']! as int,
+        name: row['name']! as String,
+        sortOrder: row['sort_order']! as int,
+      );
+}
+
 class TaskRecord {
   const TaskRecord({
     required this.id,
@@ -50,7 +84,10 @@ class TaskRecord {
     required this.isArchived,
     this.dueDate,
     this.reminderAt,
+    this.projectId,
     this.projectName,
+    this.projectSectionId,
+    this.projectSectionName,
     this.tags = const [],
   });
 
@@ -63,8 +100,13 @@ class TaskRecord {
   final bool isArchived;
   final DateTime? dueDate;
   final DateTime? reminderAt;
+  final int? projectId;
   final String? projectName;
+  final int? projectSectionId;
+  final String? projectSectionName;
   final List<String> tags;
+
+  bool get isCompleted => statusName.trim().toLowerCase() == 'done';
 
   factory TaskRecord.fromRow(
     Map<String, Object?> row, {
@@ -83,7 +125,10 @@ class TaskRecord {
     reminderAt: row['reminder_at'] == null
         ? null
         : DateTime.parse(row['reminder_at']! as String).toLocal(),
+    projectId: row['project_id'] as int?,
     projectName: row['project_name'] as String?,
+    projectSectionId: row['project_section_id'] as int?,
+    projectSectionName: row['project_section_name'] as String?,
     tags: List.unmodifiable(tags),
   );
 }
@@ -98,6 +143,17 @@ class TaskNotFoundException implements Exception {
 }
 
 abstract interface class TaskStore {
+  Future<List<ProjectRecord>> getProjects();
+
+  Future<ProjectRecord> createProject({required String name});
+
+  Future<List<ProjectSectionRecord>> getProjectSections(int projectId);
+
+  Future<ProjectSectionRecord> createProjectSection({
+    required int projectId,
+    required String name,
+  });
+
   Future<List<TaskStatus>> getStatuses();
 
   Future<List<TaskRecord>> getTasks({bool includeArchived = false});
@@ -111,6 +167,8 @@ abstract interface class TaskStore {
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
+    int? projectId,
+    int? projectSectionId,
   });
 
   Future<void> updateTask(
@@ -124,6 +182,7 @@ abstract interface class TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
+    int? projectSectionId,
     List<String>? tags,
   });
 
@@ -146,17 +205,126 @@ class TaskRepository implements TaskStore {
   static const _taskSelect = '''
     SELECT tasks.id, tasks.title, tasks.status_id,
       task_statuses.name AS status_name, tasks.priority, tasks.due_date,
-      tasks.reminder_at, projects.name AS project_name,
+      tasks.reminder_at, tasks.project_id, projects.name AS project_name,
+      tasks.project_section_id,
+      project_sections.name AS project_section_name,
       tasks.archived_at, notes.markdown
     FROM tasks
     JOIN task_statuses ON task_statuses.id = tasks.status_id
     LEFT JOIN notes ON notes.task_id = tasks.id
     LEFT JOIN projects ON projects.id = tasks.project_id
+    LEFT JOIN project_sections ON project_sections.id = tasks.project_section_id
   ''';
+
+  static const _defaultProjectSectionNames = ['To do', 'In progress', 'Done'];
 
   final LocalDatabase _localDatabase;
   final Database _database;
   final DateTime Function() _clock;
+
+  @override
+  Future<List<ProjectRecord>> getProjects() =>
+      _localDatabase.read(_database, (executor) async {
+        final rows = await executor.query(
+          'projects',
+          orderBy: 'name COLLATE NOCASE, id',
+        );
+        return rows.map(ProjectRecord.fromRow).toList(growable: false);
+      });
+
+  @override
+  Future<ProjectRecord> createProject({required String name}) {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Project name cannot be blank.');
+    }
+    return _localDatabase.write<ProjectRecord>(_database, (transaction) async {
+      final existingProjects = await transaction.query(
+        'projects',
+        columns: ['id'],
+        where: 'name = ? COLLATE NOCASE',
+        whereArgs: [trimmedName],
+        limit: 1,
+      );
+      if (existingProjects.isNotEmpty) {
+        throw StateError('A project with this name already exists.');
+      }
+      final projectId = await transaction.insert('projects', {
+        'name': trimmedName,
+      });
+      await _createDefaultProjectSections(transaction, projectId);
+      return ProjectRecord(id: projectId, name: trimmedName);
+    });
+  }
+
+  @override
+  Future<List<ProjectSectionRecord>> getProjectSections(int projectId) =>
+      _localDatabase.read(_database, (executor) async {
+        final rows = await executor.query(
+          'project_sections',
+          where: 'project_id = ?',
+          whereArgs: [projectId],
+          orderBy: 'sort_order, id',
+        );
+        return rows.map(ProjectSectionRecord.fromRow).toList(growable: false);
+      });
+
+  @override
+  Future<ProjectSectionRecord> createProjectSection({
+    required int projectId,
+    required String name,
+  }) {
+    final trimmedName = name.trim();
+    if (trimmedName.isEmpty) {
+      throw ArgumentError.value(name, 'name', 'Section name cannot be blank.');
+    }
+    return _localDatabase.write<ProjectSectionRecord>(_database, (
+      transaction,
+    ) async {
+      final projects = await transaction.query(
+        'projects',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [projectId],
+        limit: 1,
+      );
+      if (projects.isEmpty) {
+        throw StateError('The selected project no longer exists.');
+      }
+      final existingSections = await transaction.query(
+        'project_sections',
+        columns: ['id'],
+        where: 'project_id = ? AND name = ? COLLATE NOCASE',
+        whereArgs: [projectId, trimmedName],
+        limit: 1,
+      );
+      if (existingSections.isNotEmpty) {
+        throw StateError('A section with this name already exists.');
+      }
+      final lastSections = await transaction.query(
+        'project_sections',
+        columns: ['sort_order'],
+        where: 'project_id = ?',
+        whereArgs: [projectId],
+        orderBy: 'sort_order DESC, id DESC',
+        limit: 1,
+      );
+      final sortOrder = lastSections.isEmpty
+          ? 0
+          : (lastSections.single['sort_order']! as int) + 1;
+      final sectionId = await transaction.insert('project_sections', {
+        'project_id': projectId,
+        'name': trimmedName,
+        'sort_order': sortOrder,
+      });
+      return ProjectSectionRecord(
+        id: sectionId,
+        projectId: projectId,
+        name: trimmedName,
+        sortOrder: sortOrder,
+      );
+    });
+  }
 
   @override
   Future<List<TaskStatus>> getStatuses() =>
@@ -175,10 +343,12 @@ class TaskRepository implements TaskStore {
           $_taskSelect
           ${includeArchived ? '' : 'WHERE tasks.archived_at IS NULL'}
           ORDER BY
+            CASE WHEN LOWER(task_statuses.name) = 'done' THEN 1 ELSE 0 END,
             CASE tasks.priority
               WHEN 'high' THEN 0
               WHEN 'medium' THEN 1
-              ELSE 2
+              WHEN 'low' THEN 2
+              ELSE 3
             END,
             tasks.due_date IS NULL,
             tasks.due_date,
@@ -240,6 +410,8 @@ class TaskRepository implements TaskStore {
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
+    int? projectId,
+    int? projectSectionId,
   }) async {
     final trimmedTitle = title.trim();
     if (trimmedTitle.isEmpty) {
@@ -252,6 +424,12 @@ class TaskRepository implements TaskStore {
         'projectName',
         'Project name cannot be blank.',
       );
+    }
+    if (trimmedProjectName != null && projectId != null) {
+      throw ArgumentError('A project name and project ID cannot both be set.');
+    }
+    if (projectSectionId != null && projectId == null) {
+      throw ArgumentError('A project section requires a project.');
     }
 
     final taskId = await _localDatabase.write<int?>(_database, (
@@ -278,11 +456,44 @@ class TaskRepository implements TaskStore {
       if (dueDate != null) {
         values['due_date'] = _dateOnly(dueDate);
       }
+      int? selectedProjectId = projectId;
       if (trimmedProjectName != null) {
-        values['project_id'] = await _projectIdForName(
+        selectedProjectId = await _projectIdForName(
           transaction,
           trimmedProjectName,
         );
+      }
+      if (selectedProjectId != null) {
+        final projects = await transaction.query(
+          'projects',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [selectedProjectId],
+          limit: 1,
+        );
+        if (projects.isEmpty) {
+          throw StateError('The selected project no longer exists.');
+        }
+        final sectionId =
+            projectSectionId ??
+            await _firstProjectSectionId(transaction, selectedProjectId);
+        if (sectionId == null) {
+          throw StateError('The selected project has no board sections.');
+        }
+        final sections = await transaction.query(
+          'project_sections',
+          columns: ['id'],
+          where: 'id = ? AND project_id = ?',
+          whereArgs: [sectionId, selectedProjectId],
+          limit: 1,
+        );
+        if (sections.isEmpty) {
+          throw ArgumentError(
+            'The selected section belongs to another project.',
+          );
+        }
+        values['project_id'] = selectedProjectId;
+        values['project_section_id'] = sectionId;
       }
       final id = await transaction.insert('tasks', {...values});
       await transaction.insert('notes', {'task_id': id, 'markdown': note});
@@ -307,6 +518,7 @@ class TaskRepository implements TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
+    int? projectSectionId,
     List<String>? tags,
   }) async {
     if (dueDate != null && clearDueDate) {
@@ -358,6 +570,7 @@ class TaskRepository implements TaskStore {
     if (values.isEmpty &&
         projectName == null &&
         !clearProject &&
+        projectSectionId == null &&
         tags == null) {
       return;
     }
@@ -367,7 +580,7 @@ class TaskRepository implements TaskStore {
     ) async {
       final existingTasks = await transaction.query(
         'tasks',
-        columns: ['id'],
+        columns: ['id', 'project_id'],
         where: 'id = ?',
         whereArgs: [taskId],
         limit: 1,
@@ -376,13 +589,39 @@ class TaskRepository implements TaskStore {
         return false;
       }
 
+      final existingProjectId = existingTasks.single['project_id'] as int?;
+      var selectedProjectId = existingProjectId;
       if (trimmedProjectName != null) {
-        values['project_id'] = await _projectIdForName(
+        selectedProjectId = await _projectIdForName(
           transaction,
           trimmedProjectName,
         );
+        values['project_id'] = selectedProjectId;
       } else if (clearProject) {
+        selectedProjectId = null;
         values['project_id'] = null;
+      }
+      if (projectSectionId != null) {
+        if (selectedProjectId == null) {
+          throw ArgumentError('A project section requires a project.');
+        }
+        final sections = await transaction.query(
+          'project_sections',
+          columns: ['id'],
+          where: 'id = ? AND project_id = ?',
+          whereArgs: [projectSectionId, selectedProjectId],
+          limit: 1,
+        );
+        if (sections.isEmpty) {
+          throw ArgumentError(
+            'The selected section belongs to another project.',
+          );
+        }
+        values['project_section_id'] = projectSectionId;
+      } else if (clearProject || selectedProjectId != existingProjectId) {
+        values['project_section_id'] = selectedProjectId == null
+            ? null
+            : await _firstProjectSectionId(transaction, selectedProjectId);
       }
       values['updated_at'] = _clock().toUtc().toIso8601String();
       if (values.isNotEmpty) {
@@ -427,9 +666,52 @@ class TaskRepository implements TaskStore {
       limit: 1,
     );
     if (existingProjects.isNotEmpty) {
-      return existingProjects.single['id']! as int;
+      final projectId = existingProjects.single['id']! as int;
+      await _createDefaultProjectSections(executor, projectId);
+      return projectId;
     }
-    return executor.insert('projects', {'name': projectName});
+    final projectId = await executor.insert('projects', {'name': projectName});
+    await _createDefaultProjectSections(executor, projectId);
+    return projectId;
+  }
+
+  Future<void> _createDefaultProjectSections(
+    DatabaseExecutor executor,
+    int projectId,
+  ) async {
+    final existingSections = await executor.query(
+      'project_sections',
+      columns: ['id'],
+      where: 'project_id = ?',
+      whereArgs: [projectId],
+      limit: 1,
+    );
+    if (existingSections.isNotEmpty) {
+      return;
+    }
+    for (var index = 0; index < _defaultProjectSectionNames.length; index++) {
+      await executor.insert('project_sections', {
+        'project_id': projectId,
+        'name': _defaultProjectSectionNames[index],
+        'sort_order': index,
+      });
+    }
+  }
+
+  Future<int?> _firstProjectSectionId(
+    DatabaseExecutor executor,
+    int projectId,
+  ) async {
+    await _createDefaultProjectSections(executor, projectId);
+    final sections = await executor.query(
+      'project_sections',
+      columns: ['id'],
+      where: 'project_id = ?',
+      whereArgs: [projectId],
+      orderBy: 'sort_order, id',
+      limit: 1,
+    );
+    return sections.isEmpty ? null : sections.single['id']! as int;
   }
 
   Future<int> _tagIdForName(DatabaseExecutor executor, String tagName) async {

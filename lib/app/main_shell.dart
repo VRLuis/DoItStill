@@ -70,6 +70,12 @@ class _MainShellState extends State<MainShell> {
       section: TaskWorkspaceSection.highPriority,
     ),
     _ShellDestination(
+      label: 'Pomodoro',
+      icon: Icons.timer_outlined,
+      selectedIcon: Icons.timer,
+      section: TaskWorkspaceSection.pomodoro,
+    ),
+    _ShellDestination(
       label: 'Projects',
       icon: Icons.folder_outlined,
       selectedIcon: Icons.folder,
@@ -170,9 +176,10 @@ class _MainShellState extends State<MainShell> {
       return const SizedBox.shrink();
     }
     return IconButton(
-      tooltip: 'Quick capture task',
+      key: const Key('sidebar-create-task'),
+      tooltip: 'Create task',
       onPressed: () => unawaited(_requestQuickCaptureInApp()),
-      icon: const Icon(Icons.add_task_outlined),
+      icon: const Icon(Icons.add_rounded),
     );
   }
 
@@ -470,7 +477,7 @@ class _MainShellState extends State<MainShell> {
               ],
             ),
             actions: [
-              _buildQuickCaptureButton(),
+              if (isCompact) _buildQuickCaptureButton(),
               _buildDesktopIntegrationStatusButton(),
               _buildMiniPlayerButton(),
               if (widget.onThemePreferenceChanged != null)
@@ -502,6 +509,10 @@ class _MainShellState extends State<MainShell> {
                   selectedIndex: _selectedIndex,
                   onDestinationSelected: _selectDestination,
                   labelType: NavigationRailLabelType.all,
+                  leading: Padding(
+                    padding: const EdgeInsets.only(top: 12, bottom: 8),
+                    child: _buildQuickCaptureButton(),
+                  ),
                   destinations: [
                     for (final item in _destinations)
                       NavigationRailDestination(
