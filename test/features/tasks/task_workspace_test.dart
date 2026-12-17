@@ -12,6 +12,40 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('opens task details in a popup over the section content', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    await taskRepository.createTask(title: 'Centered task');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Centered task'));
+
+    final centeredContent = find.byKey(const Key('centered-section-content'));
+    expect(tester.getSize(centeredContent).width, 1000);
+    expect(tester.getRect(centeredContent).center.dx, 640);
+    expect(find.text('Select a task to view its details.'), findsNothing);
+    await tester.tap(find.text('Centered task').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-details-dialog')));
+
+    expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+    expect(find.byKey(const Key('task-details-dialog')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('task-details-close')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-details-dialog')), findsNothing);
+  });
+
   testWidgets('task, note, and session actions are usable from the workspace', (
     tester,
   ) async {
@@ -34,6 +68,11 @@ void main() {
     await _pumpUntil(tester, find.text('Prepare release'));
     await tester.tap(find.text('Prepare release').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
 
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
     expect(find.text('Prepare release'), findsWidgets);
@@ -52,7 +91,11 @@ void main() {
     expect(find.text('Saved automatically'), findsOneWidget);
     expect((await taskRepository.getTask(task.id))?.note, noteMarkdown);
 
-    await tester.ensureVisible(find.text('Start session'));
+    await tester.scrollUntilVisible(
+      find.text('Start session'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start session'));
     await _pumpUntil(tester, find.text('Pause'));
@@ -70,10 +113,17 @@ void main() {
     await tester.ensureVisible(find.text('Finish and record'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Finish and record'));
-    await _pumpUntil(tester, find.text('stopwatch · completed'));
-    await tester.ensureVisible(find.text('stopwatch · completed'));
     await tester.pumpAndSettle();
-    expect(find.text('Session history'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Session history'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.scrollUntilVisible(
+      find.text('stopwatch · completed'),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
     expect(
       sessionRepository.getSessions(task.id).single.status,
       SessionStatus.completed,
@@ -213,7 +263,7 @@ void main() {
     await _pumpUntil(tester, quickPlayButton);
 
     await tester.tap(quickPlayButton);
-    await _pumpUntil(tester, find.text('Pause'));
+    await tester.pumpAndSettle();
     final firstSession = sessionRepository.getSessions(1).single;
     expect(firstSession.status, SessionStatus.running);
 
@@ -223,17 +273,7 @@ void main() {
     expect(sessionRepository.getSessions(1), hasLength(1));
     expect(sessionRepository.activeSession?.id, firstSession.id);
     expect(sessionRepository.activeSession?.taskId, 1);
-
-    await tester.ensureVisible(find.text('Pause'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Pause'));
-    await _pumpUntil(tester, find.text('Resume'));
-    await tester.tap(quickPlayButton);
-    await tester.pumpAndSettle();
-
-    expect(sessionRepository.getSessions(1), hasLength(1));
-    expect(sessionRepository.activeSession?.id, firstSession.id);
-    expect(sessionRepository.activeSession?.status, SessionStatus.paused);
+    expect(sessionRepository.activeSession?.status, SessionStatus.running);
   });
 
   testWidgets('quick play has an accessible name and keyboard activation', (
@@ -286,7 +326,7 @@ void main() {
     expect(quickPlayFocused, isTrue);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
-    await _pumpUntil(tester, find.text('Pause'));
+    await tester.pumpAndSettle();
     expect(sessionRepository.activeSession?.taskId, 1);
     semantics.dispose();
   });
@@ -349,7 +389,7 @@ void main() {
     await tester.tap(quickPlayButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start session'));
-    await _pumpUntil(tester, find.text('Pause'));
+    await tester.pumpAndSettle();
 
     expect(sessionRepository.getSessions(1), hasLength(1));
     expect(sessionRepository.getSessions(2), hasLength(1));
@@ -402,7 +442,7 @@ void main() {
       'Ship release Today p1 #product_launch',
     );
     await tester.tap(find.text('Create'));
-    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    await _pumpUntil(tester, find.text('Ship release'));
 
     final task = taskRepository.tasks.single;
     final now = DateTime.now();
@@ -542,42 +582,54 @@ void main() {
       await tester.tap(find.text('Focus task').first);
       await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-settings-expansion')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pomodoro-settings-expansion')));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-work-minutes')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-work-minutes')),
         '1',
       );
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-short-break-minutes')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-short-break-minutes')),
         '2',
       );
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-long-break-minutes')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-long-break-minutes')),
         '10',
       );
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-long-break-interval')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-long-break-interval')),
         '3',
       );
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('save-pomodoro-settings')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.tap(find.byKey(const Key('save-pomodoro-settings')));
       await tester.pumpAndSettle();
@@ -586,14 +638,20 @@ void main() {
       expect(settingsStore.settings.longBreakDurationSeconds, 600);
       expect(settingsStore.settings.longBreakInterval, 3);
 
-      await tester.ensureVisible(
+      await tester.scrollUntilVisible(
         find.byKey(const Key('session-mode-dropdown')),
+        100,
+        scrollable: _taskSessionScrollable(),
       );
       await tester.tap(find.byKey(const Key('session-mode-dropdown')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Pomodoro work').last);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Start session'));
+      await tester.scrollUntilVisible(
+        find.text('Start session'),
+        100,
+        scrollable: _taskSessionScrollable(),
+      );
       await tester.tap(find.text('Start session'));
       await _pumpUntil(tester, find.text('Pause'));
       expect(sessionRepository.activeSession?.targetSeconds, 60);
@@ -653,14 +711,21 @@ void main() {
     await _pumpUntil(tester, find.text('First task'));
     await tester.tap(find.text('First task').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
-    await tester.ensureVisible(find.text('Start session'));
+    await tester.scrollUntilVisible(
+      find.text('Start session'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     await tester.tap(find.text('Start session'));
     await _pumpUntil(tester, find.text('Pause'));
     await tester.tap(find.text('Pause'));
     await _pumpUntil(tester, find.text('Resume'));
 
+    await tester.tap(find.byKey(const Key('task-details-close')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Second task').first);
     final titleField = find.byKey(const Key('task-title-field'));
+    await _pumpUntil(tester, titleField);
     for (var frame = 0; frame < 100; frame++) {
       if (tester.widget<TextField>(titleField).controller?.text ==
           'Second task') {
@@ -676,6 +741,11 @@ void main() {
     await tester.pump();
     expect(sessionRepository.activeSession?.status, SessionStatus.paused);
     expect(sessionRepository.activeSession?.taskId, 1);
+    await tester.scrollUntilVisible(
+      find.text('Start for this task'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     expect(
       find.text('Start for this task'),
       findsOneWidget,
@@ -684,7 +754,6 @@ void main() {
           .map((text) => text.data)
           .join(' | '),
     );
-    await tester.ensureVisible(find.text('Start for this task'));
     await tester.tap(find.text('Start for this task'));
     await tester.pumpAndSettle();
     expect(find.text('Start a session for another task?'), findsOneWidget);
@@ -697,14 +766,22 @@ void main() {
     );
     expect(sessionRepository.getSessions(2), isEmpty);
 
-    await tester.ensureVisible(find.text('Start for this task'));
+    await tester.scrollUntilVisible(
+      find.text('Start for this task'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     await tester.tap(find.text('Start for this task'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start session').last);
     await _pumpUntil(tester, find.text('Pause'));
     expect(sessionRepository.getSessions(2), hasLength(1));
 
-    await tester.ensureVisible(find.text('Discard'));
+    await tester.scrollUntilVisible(
+      find.text('Discard'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(find.text('Discard this session?'), findsOneWidget);
@@ -712,7 +789,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(sessionRepository.getSessions(2), hasLength(1));
 
-    await tester.ensureVisible(find.text('Discard'));
+    await tester.scrollUntilVisible(
+      find.text('Discard'),
+      100,
+      scrollable: _taskSessionScrollable(),
+    );
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Discard').last);
@@ -724,7 +805,7 @@ void main() {
     );
   });
 
-  testWidgets('compact workspace switches between task list and details', (
+  testWidgets('task details open in a compact popup and save notes', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(600, 800));
@@ -744,36 +825,33 @@ void main() {
     );
     await _pumpUntil(tester, find.text('Sketch next sprint'));
 
-    expect(find.byKey(const Key('compact-workspace-switcher')), findsOneWidget);
-    expect(find.text('Task details'), findsNothing);
+    expect(find.byKey(const Key('compact-workspace-switcher')), findsNothing);
+    expect(find.byKey(const Key('task-details-dialog')), findsNothing);
 
     await tester.tap(find.text('Sketch next sprint').first);
-    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
-
+    await _pumpUntil(tester, find.byKey(const Key('task-details-dialog')));
     expect(find.text('Sketch next sprint'), findsWidgets);
-
-    await tester.tap(find.text('Tasks').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Sketch next sprint'), findsOneWidget);
-    expect(find.byKey(const Key('task-title-field')), findsNothing);
-
-    await tester.tap(find.text('Details'));
-    await tester.pumpAndSettle();
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
 
     await tester.enterText(
       find.byKey(const Key('task-note-field')),
-      'Saved when leaving the note board',
+      'Saved when closing task details',
     );
-    await tester.tap(find.text('Tasks').last);
+    await tester.tap(find.byKey(const Key('task-details-close')));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-details-dialog')), findsNothing);
     expect(
       (await taskRepository.getTask(task.id))!.note,
-      'Saved when leaving the note board',
+      'Saved when closing task details',
     );
   });
 
-  testWidgets('compact task details remain usable with larger text', (
+  testWidgets('task details popup remains usable with larger text', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(600, 900));
@@ -808,7 +886,13 @@ void main() {
     await tester.tap(find.text('Scaled details task').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
 
-    expect(find.byKey(const Key('compact-workspace-switcher')), findsOneWidget);
+    expect(find.byKey(const Key('compact-workspace-switcher')), findsNothing);
+    expect(find.byKey(const Key('task-details-dialog')), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
     expect(find.byKey(const Key('task-note-field')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -931,7 +1015,12 @@ void main() {
     );
     await _pumpUntil(tester, find.text('Existing task'));
     await tester.tap(find.text('Existing task'));
-    await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
     await tester.enterText(
       find.byKey(const Key('task-note-field')),
       'Unsaved note',
@@ -1001,6 +1090,11 @@ void main() {
     final savedTask = taskRepository.tasks.single;
     expect(savedTask.projectName, 'Launch');
     expect(savedTask.tags, ['Work', 'UI']);
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-due-date-button')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
     expect(find.byKey(const Key('task-due-date-button')), findsOneWidget);
     expect(find.byKey(const Key('task-reminder-button')), findsOneWidget);
   });
@@ -1586,10 +1680,17 @@ void main() {
     );
     await _pumpUntil(tester, find.text('Continuity task'));
     await tester.tap(find.text('Continuity task').first);
-    await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
 
     const note = 'Keep this note with the selected task.';
     await tester.enterText(find.byKey(const Key('task-note-field')), note);
+    await tester.tap(find.byKey(const Key('task-details-close')));
+    await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(
         of: find.byType(NavigationRail),
@@ -1600,6 +1701,14 @@ void main() {
 
     expect(taskRepository.tasks.single.note, note);
     expect(find.text('Continuity task'), findsWidgets);
+    expect(find.byKey(const Key('task-details-dialog')), findsNothing);
+    await tester.tap(find.text('Continuity task').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
     expect(find.byKey(const Key('task-note-field')), findsOneWidget);
     expect(
       tester
@@ -1624,6 +1733,13 @@ Future<void> _pumpUntil(WidgetTester tester, Finder target) async {
 Finder _taskDetailsScrollable() => find
     .descendant(
       of: find.byKey(const Key('task-details-scroll')),
+      matching: find.byType(Scrollable),
+    )
+    .first;
+
+Finder _taskSessionScrollable() => find
+    .descendant(
+      of: find.byKey(const Key('task-session-controls-scroll')),
       matching: find.byType(Scrollable),
     )
     .first;

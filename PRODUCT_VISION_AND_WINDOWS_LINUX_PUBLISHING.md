@@ -11,7 +11,7 @@
 
 ### A. Task and Notes Management ("Task-Notes")
 
-- **Dual view:** A task list on the left and a notes editor on the right. Selecting a task opens its associated notebook (ideal for jotting down subtasks, links, code snippets, or ideas while working on it).
+- **Task workspace:** Tasks and project boards use the central section area. Opening a task brings up its associated notes, metadata, and session controls in a dialog.
 
 - **Markdown support:** Quick editing with clean formatting (checklists, bold text, and code blocks).
 
@@ -69,13 +69,13 @@ Since you want native support on Windows and Linux, choosing the framework is ke
 
 - **Aesthetics:** Minimalist, with native support for **Dark Mode and Light Mode** (automatically adapting to the operating system theme).
 
-- **Three-column layout:**
+- **Focused workspace layout:**
 
-    1. _Narrow sidebar:_ Quick filters (Today, Inbox, High Priority, Projects, Statistics).
+    1. _Narrow sidebar:_ Quick navigation (Today, Inbox, High Priority, Projects, and Statistics when available).
 
-    2. _Center column:_ A task list sorted by priority/date, with a quick "Play" button on hover.
+    2. _Central section area:_ Task lists and project boards are centered and use the available workspace width, with quick timer actions on tasks.
 
-    3. _Right panel:_ The timer at the top and the task's Markdown notebook filling the remaining space.
+    3. _Task details dialog:_ Opening a task shows its Markdown notebook, metadata, and related timer controls without a persistent details panel.
 
 ## 6. Windows and Linux Considerations
 

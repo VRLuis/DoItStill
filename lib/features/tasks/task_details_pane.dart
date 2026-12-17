@@ -18,7 +18,6 @@ class TaskDetailsPane extends StatelessWidget {
     required this.hasNoteSaveError,
     required this.sessionHistory,
     required this.activeSession,
-    required this.sessionPanel,
     required this.onTaskAction,
     required this.onSaveTitle,
     required this.onStatusChanged,
@@ -44,7 +43,6 @@ class TaskDetailsPane extends StatelessWidget {
   final bool hasNoteSaveError;
   final List<SessionRecord> sessionHistory;
   final SessionRecord? activeSession;
-  final Widget? sessionPanel;
   final ValueChanged<TaskEditorAction> onTaskAction;
   final ValueChanged<TaskRecord> onSaveTitle;
   final ValueChanged<int> onStatusChanged;
@@ -324,8 +322,6 @@ class TaskDetailsPane extends StatelessWidget {
           ),
         ),
         const Divider(height: 32),
-        ?sessionPanel,
-        const SizedBox(height: 16),
         _buildSectionHeading(context, 'Session history', Icons.history_rounded),
         if (sessionHistory.isEmpty)
           const Padding(

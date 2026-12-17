@@ -18,8 +18,6 @@ import 'project_workspace_pane.dart';
 
 enum TaskWorkspaceSection { today, inbox, highPriority, projects, pomodoro }
 
-enum _CompactWorkspacePane { tasks, details }
-
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
     required this.taskRepository,
@@ -61,7 +59,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   int? _selectedTaskId;
   int? _selectedProjectId;
   int? _pomodoroTaskId;
-  _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
   TaskListFilter _taskListFilter = TaskListFilter.all;
@@ -79,6 +76,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   bool _isNoteDirty = false;
   bool _isSavingNote = false;
   String? _noteSaveError;
+  StateSetter? _taskDetailsDialogSetState;
 
   TaskRecord? get _selectedTask {
     for (final task in _tasks) {
@@ -199,6 +197,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _selectedSessionMode = recommendedNextMode;
       }
     });
+    _refreshTaskDetailsDialog();
     _updateDisplayTicker(update.snapshot.activeSession);
     final completion = update.completion;
     if (completion != null) {
@@ -290,6 +289,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   @override
   void dispose() {
+    _taskDetailsDialogSetState = null;
     _displayTicker?.cancel();
     _noteSaveTimer?.cancel();
     unawaited(_sessionStateSubscription?.cancel());
@@ -386,6 +386,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _tagFilter = null;
         }
       });
+      _refreshTaskDetailsDialog();
       _updateDisplayTicker(activeSession);
       if (widget.section == TaskWorkspaceSection.inbox) {
         unawaited(_loadRecentSessions());
@@ -481,6 +482,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _isSavingNote = true;
       _noteSaveError = null;
     });
+    _refreshTaskDetailsDialog();
     final saveOperation = _persistNoteSnapshot(taskId, markdown);
     _noteSaveInFlight = saveOperation;
     final saved = await saveOperation;
@@ -526,6 +528,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           );
         }
       });
+      _refreshTaskDetailsDialog();
       return true;
     } on PersistenceException catch (error) {
       if (mounted) {
@@ -533,6 +536,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _isSavingNote = false;
           _noteSaveError = 'Could not save. Your note is still here.';
         });
+        _refreshTaskDetailsDialog();
         showPersistenceError(context, error.userMessage);
       }
       return false;
@@ -542,6 +546,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _isSavingNote = false;
           _noteSaveError = 'Could not save. Your note is still here.';
         });
+        _refreshTaskDetailsDialog();
         _showMessage(
           'That task is no longer available. Refresh and try again.',
         );
@@ -652,7 +657,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         projectSectionId: projectSectionId,
       );
       _selectedTaskId = task.id;
-      _compactWorkspacePane = _CompactWorkspacePane.details;
       await _load();
     } on PersistenceException catch (error) {
       if (mounted) {
@@ -679,7 +683,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       setState(() {
         _selectedProjectId = project.id;
         _projectView = ProjectWorkspaceView.list;
-        _compactWorkspacePane = _CompactWorkspacePane.tasks;
       });
       await _load();
     } on PersistenceException catch (error) {
@@ -718,7 +721,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     setState(() {
       _selectedProjectId = project.id;
       _projectView = ProjectWorkspaceView.list;
-      _compactWorkspacePane = _CompactWorkspacePane.tasks;
       _clearSelectionIfFilteredOut();
     });
     await _load();
@@ -731,7 +733,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     setState(() {
       _selectedProjectId = null;
       _projectSections = const [];
-      _compactWorkspacePane = _CompactWorkspacePane.tasks;
       _clearSelectionIfFilteredOut();
     });
   }
@@ -742,7 +743,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
     setState(() {
       _projectView = view;
-      _compactWorkspacePane = _CompactWorkspacePane.tasks;
     });
   }
 
@@ -758,14 +758,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     final project = _selectedProject;
     final listContent = project == null
         ? const SizedBox.shrink()
-        : _buildResponsiveProjectContent(
-            primaryPane: _buildTaskListPane(projectList: true),
-            primaryLabel: 'List',
+        : _buildCenteredContent(
+            _buildTaskListPane(projectList: true),
+            maxWidth: 1000,
           );
     final kanbanContent = project == null
         ? const SizedBox.shrink()
-        : _buildResponsiveProjectContent(
-            primaryPane: ProjectKanbanBoard(
+        : _buildCenteredContent(
+            ProjectKanbanBoard(
               project: project,
               sections: _projectSections,
               tasks: _visibleTasks,
@@ -775,92 +775,42 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                 projectId: project.id,
                 projectSectionId: section.id,
               ),
-              onTaskSelected: _selectTask,
+              onTaskSelected: _openTaskDetails,
               onTaskCompletionChanged: _toggleTaskCompletion,
               onTaskMoved: _moveTaskToProjectSection,
             ),
-            primaryLabel: 'Board',
+            maxWidth: 1440,
           );
 
-    return ProjectWorkspacePane(
-      projects: _projects,
-      selectedProject: project,
-      view: _projectView,
-      isLoading: _isLoading,
-      loadError: _loadError,
-      listContent: listContent,
-      kanbanContent: kanbanContent,
-      onProjectSelected: _selectProject,
-      onProjectBack: _returnToProjectList,
-      onViewChanged: _setProjectView,
-      onCreateProject: _createProject,
-      onRetryLoad: _load,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1440),
+        child: ProjectWorkspacePane(
+          projects: _projects,
+          selectedProject: project,
+          view: _projectView,
+          isLoading: _isLoading,
+          loadError: _loadError,
+          listContent: listContent,
+          kanbanContent: kanbanContent,
+          onProjectSelected: _selectProject,
+          onProjectBack: _returnToProjectList,
+          onViewChanged: _setProjectView,
+          onCreateProject: _createProject,
+          onRetryLoad: _load,
+        ),
+      ),
     );
   }
 
-  Widget _buildResponsiveProjectContent({
-    required Widget primaryPane,
-    required String primaryLabel,
-  }) => LayoutBuilder(
-    builder: (context, constraints) {
-      final details = _buildTaskDetails();
-      if (constraints.maxWidth < 850) {
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: SegmentedButton<_CompactWorkspacePane>(
-                key: const Key('compact-project-pane-switcher'),
-                showSelectedIcon: false,
-                segments: [
-                  ButtonSegment(
-                    value: _CompactWorkspacePane.tasks,
-                    label: Text(primaryLabel),
-                    icon: Icon(
-                      primaryLabel == 'Board'
-                          ? Icons.view_kanban_outlined
-                          : Icons.view_list_outlined,
-                    ),
-                  ),
-                  const ButtonSegment(
-                    value: _CompactWorkspacePane.details,
-                    label: Text('Details'),
-                    icon: Icon(Icons.subject_rounded),
-                  ),
-                ],
-                selected: {_compactWorkspacePane},
-                onSelectionChanged: (selection) async {
-                  final pane = selection.first;
-                  if (pane == _CompactWorkspacePane.tasks &&
-                      !await _flushNoteBeforeLeaving()) {
-                    return;
-                  }
-                  if (mounted) {
-                    setState(() => _compactWorkspacePane = pane);
-                  }
-                },
-              ),
-            ),
-            Expanded(
-              child: _compactWorkspacePane == _CompactWorkspacePane.tasks
-                  ? primaryPane
-                  : details,
-            ),
-          ],
-        );
-      }
-      final primaryWidth = primaryLabel == 'Board'
-          ? constraints.maxWidth * 0.62
-          : 300.0;
-      return Row(
-        children: [
-          SizedBox(width: primaryWidth, child: primaryPane),
-          const VerticalDivider(width: 1),
-          Expanded(child: details),
-        ],
+  Widget _buildCenteredContent(Widget content, {required double maxWidth}) =>
+      Center(
+        child: ConstrainedBox(
+          key: const Key('centered-section-content'),
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: content,
+        ),
       );
-    },
-  );
 
   Future<void> _selectTask(TaskRecord task) async {
     if (task.id == _selectedTaskId) {
@@ -874,7 +824,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
     setState(() {
       _selectedTaskId = task.id;
-      _compactWorkspacePane = _CompactWorkspacePane.details;
       _titleController.text = task.title;
       _noteController.text = task.note;
       _isNoteDirty = false;
@@ -894,6 +843,113 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         showPersistenceError(context, error.userMessage);
       }
     }
+  }
+
+  Future<void> _openTaskDetails(TaskRecord task) async {
+    await _selectTask(task);
+    if (!mounted) {
+      return;
+    }
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            void refreshDialog() {
+              if (dialogContext.mounted) {
+                setDialogState(() {});
+              }
+            }
+
+            _taskDetailsDialogSetState = (rebuild) {
+              if (dialogContext.mounted) {
+                setDialogState(rebuild);
+              }
+            };
+            final screenSize = MediaQuery.sizeOf(context);
+            final dialogWidth = (screenSize.width - 48)
+                .clamp(280.0, 1000.0)
+                .toDouble();
+            final dialogHeight = (screenSize.height - 48)
+                .clamp(280.0, 880.0)
+                .toDouble();
+            final sessionPanelHeight = (screenSize.height * 0.34)
+                .clamp(180.0, 300.0)
+                .toDouble();
+            final selectedTask = _selectedTask;
+            return Dialog(
+              key: const Key('task-details-dialog'),
+              insetPadding: const EdgeInsets.all(24),
+              child: SizedBox(
+                width: dialogWidth,
+                height: dialogHeight,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Task details',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('task-details-close'),
+                            tooltip: 'Close task details',
+                            onPressed: () => _closeTaskDetails(dialogContext),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (selectedTask != null)
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: sessionPanelHeight,
+                        ),
+                        child: SingleChildScrollView(
+                          key: const Key('task-session-controls-scroll'),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          child: _buildSessionControls(
+                            selectedTask,
+                            onDialogChanged: refreshDialog,
+                          ),
+                        ),
+                      ),
+                    Expanded(
+                      child: _buildTaskDetails(
+                        dialogContext: dialogContext,
+                        onDialogChanged: refreshDialog,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _taskDetailsDialogSetState = null;
+    }
+  }
+
+  Future<void> _closeTaskDetails(BuildContext dialogContext) async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return;
+    }
+    if (dialogContext.mounted) {
+      _taskDetailsDialogSetState = null;
+      Navigator.of(dialogContext).pop();
+    }
+  }
+
+  void _refreshTaskDetailsDialog() {
+    _taskDetailsDialogSetState?.call(() {});
   }
 
   Future<void> _deleteSelectedTask() async {
@@ -993,14 +1049,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
 
     if (_activeSession?.taskId == task.id) {
-      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
       return;
     }
-
     await _startSession(task);
-    if (mounted && _selectedTaskId == task.id) {
-      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
-    }
   }
 
   Future<void> _toggleTaskCompletion(TaskRecord task, bool isCompleted) async {
@@ -1254,64 +1305,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (widget.section == TaskWorkspaceSection.projects) {
       return _buildProjectsWorkspace();
     }
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final taskList = SizedBox(
-          width: constraints.maxWidth < 850 ? null : 300,
-          height: constraints.maxWidth < 850 ? 260 : null,
-          child: _buildTaskListPane(),
-        );
-        final details = _buildTaskDetails();
-        if (constraints.maxWidth < 850) {
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                child: SegmentedButton<_CompactWorkspacePane>(
-                  key: const Key('compact-workspace-switcher'),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: _CompactWorkspacePane.tasks,
-                      label: Text('Tasks'),
-                      icon: Icon(Icons.checklist_rounded),
-                    ),
-                    ButtonSegment(
-                      value: _CompactWorkspacePane.details,
-                      label: Text('Details'),
-                      icon: Icon(Icons.subject_rounded),
-                    ),
-                  ],
-                  selected: {_compactWorkspacePane},
-                  onSelectionChanged: (selection) async {
-                    final pane = selection.first;
-                    if (pane == _CompactWorkspacePane.tasks &&
-                        !await _flushNoteBeforeLeaving()) {
-                      return;
-                    }
-                    if (mounted) {
-                      setState(() => _compactWorkspacePane = pane);
-                    }
-                  },
-                ),
-              ),
-              Expanded(
-                child: _compactWorkspacePane == _CompactWorkspacePane.tasks
-                    ? taskList
-                    : details,
-              ),
-            ],
-          );
-        }
-        return Row(
-          children: [
-            taskList,
-            const VerticalDivider(width: 1),
-            Expanded(child: details),
-          ],
-        );
-      },
-    );
+    return _buildCenteredContent(_buildTaskListPane(), maxWidth: 1000);
   }
 
   Widget _buildStandalonePomodoro() {
@@ -1401,13 +1395,16 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     onDateFilterChanged: _setDateFilter,
     onProjectFilterChanged: _setProjectFilter,
     onTagFilterChanged: _setTagFilter,
-    onTaskSelected: _selectTask,
+    onTaskSelected: _openTaskDetails,
     onQuickPlay: _quickPlayTask,
     onTaskCompletionChanged: _toggleTaskCompletion,
     onRetryLoad: _load,
   );
 
-  Widget _buildTaskDetails() {
+  Widget _buildTaskDetails({
+    required BuildContext dialogContext,
+    required VoidCallback onDialogChanged,
+  }) {
     final selectedTask = _selectedTask;
     final noteSaveStatus =
         _noteSaveError ??
@@ -1429,63 +1426,90 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       hasNoteSaveError: _noteSaveError != null,
       sessionHistory: _sessionHistory,
       activeSession: _activeSession,
-      sessionPanel: selectedTask == null
-          ? null
-          : _buildSessionControls(selectedTask),
-      onTaskAction: (action) {
+      onTaskAction: (action) async {
         if (selectedTask == null) {
           return;
         }
         if (action == TaskEditorAction.archive) {
-          _runWrite(
+          await _runWrite(
             () => widget.taskRepository.setArchived(
               selectedTask.id,
               archived: !selectedTask.isArchived,
             ),
           );
         } else {
-          _deleteSelectedTask();
+          await _deleteSelectedTask();
+        }
+        onDialogChanged();
+        if (_selectedTask == null && dialogContext.mounted) {
+          _taskDetailsDialogSetState = null;
+          Navigator.of(dialogContext).pop();
         }
       },
-      onSaveTitle: _saveTaskTitle,
+      onSaveTitle: (task) =>
+          _runAndRefreshDialog(() => _saveTaskTitle(task), onDialogChanged),
       onStatusChanged: (statusId) {
         if (selectedTask != null) {
-          _runWrite(
-            () => widget.taskRepository.updateTask(
-              selectedTask.id,
-              statusId: statusId,
+          _runAndRefreshDialog(
+            () => _runWrite(
+              () => widget.taskRepository.updateTask(
+                selectedTask.id,
+                statusId: statusId,
+              ),
             ),
+            onDialogChanged,
           );
         }
       },
       onPriorityChanged: (priority) {
         if (selectedTask != null) {
-          _runWrite(
-            () => widget.taskRepository.updateTask(
-              selectedTask.id,
-              priority: priority,
+          _runAndRefreshDialog(
+            () => _runWrite(
+              () => widget.taskRepository.updateTask(
+                selectedTask.id,
+                priority: priority,
+              ),
             ),
+            onDialogChanged,
           );
         }
       },
-      onNoteChanged: _handleNoteChanged,
-      onSelectDueDate: _selectDueDate,
+      onNoteChanged: (taskId) {
+        _handleNoteChanged(taskId);
+        onDialogChanged();
+      },
+      onSelectDueDate: (task) =>
+          _runAndRefreshDialog(() => _selectDueDate(task), onDialogChanged),
       onClearDueDate: (task) => _runWrite(
         () => widget.taskRepository.updateTask(task.id, clearDueDate: true),
-      ),
-      onSelectReminder: _selectReminder,
+      ).whenComplete(onDialogChanged),
+      onSelectReminder: (task) =>
+          _runAndRefreshDialog(() => _selectReminder(task), onDialogChanged),
       onClearReminder: (task) => _runWrite(
         () => widget.taskRepository.updateTask(task.id, clearReminderAt: true),
+      ).whenComplete(onDialogChanged),
+      onSaveMetadata: (task) =>
+          _runAndRefreshDialog(() => _saveTaskMetadata(task), onDialogChanged),
+      onResumeSession: (sessionId) => _runAndRefreshDialog(
+        () =>
+            _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
+        onDialogChanged,
       ),
-      onSaveMetadata: _saveTaskMetadata,
-      onResumeSession: (sessionId) =>
-          _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
     );
+  }
+
+  Future<void> _runAndRefreshDialog(
+    Future<void> Function() action,
+    VoidCallback onDialogChanged,
+  ) async {
+    await action();
+    onDialogChanged();
   }
 
   Widget _buildSessionControls(
     TaskRecord? selectedTask, {
     bool pomodoroOnly = false,
+    VoidCallback? onDialogChanged,
   }) => SessionPanel(
     selectedTaskId: selectedTask?.id,
     activeSession: _activeSession,
@@ -1496,15 +1520,34 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     shortBreakMinutesController: _shortBreakMinutesController,
     longBreakMinutesController: _longBreakMinutesController,
     longBreakIntervalController: _longBreakIntervalController,
-    onSessionModeChanged: (mode) => setState(() => _selectedSessionMode = mode),
-    onStart: () => _startSession(selectedTask),
-    onPause: _pauseSession,
-    onResume: (sessionId) =>
-        _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
-    onFinish: (sessionId) =>
-        _runWrite(() => widget.sessionCoordinator.finishSession(sessionId)),
-    onDiscard: _discardSession,
-    onSavePomodoroSettings: _savePomodoroSettings,
+    onSessionModeChanged: (mode) {
+      setState(() => _selectedSessionMode = mode);
+      onDialogChanged?.call();
+    },
+    onStart: () => _runAndRefreshDialog(
+      () => _startSession(selectedTask),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onPause: (sessionId) => _runAndRefreshDialog(
+      () => _pauseSession(sessionId),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onResume: (sessionId) => _runAndRefreshDialog(
+      () => _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onFinish: (sessionId) => _runAndRefreshDialog(
+      () => _runWrite(() => widget.sessionCoordinator.finishSession(sessionId)),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onDiscard: (session) => _runAndRefreshDialog(
+      () => _discardSession(session),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onSavePomodoroSettings: () => _runAndRefreshDialog(
+      _savePomodoroSettings,
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
     pomodoroOnly: pomodoroOnly,
   );
 
