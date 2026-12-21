@@ -52,13 +52,13 @@ class SessionPanel extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final timerColor = activeSession == null
         ? colorScheme.surfaceContainerLow
-        : colorScheme.primaryContainer;
+        : colorScheme.secondaryContainer;
 
     return Container(
-      padding: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         color: timerColor,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
@@ -71,11 +71,11 @@ class SessionPanel extends StatelessWidget {
                 height: 34,
                 decoration: BoxDecoration(
                   color: colorScheme.surface.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   Icons.bolt_rounded,
-                  color: colorScheme.primary,
+                  color: colorScheme.secondary,
                   size: 19,
                 ),
               ),
@@ -95,7 +95,7 @@ class SessionPanel extends StatelessWidget {
                         ? Icons.circle
                         : Icons.pause_circle_filled_rounded,
                     size: 12,
-                    color: colorScheme.primary,
+                    color: colorScheme.secondary,
                   ),
                   label: Text(_sessionStatusLabel(activeSession.status)),
                 ),
@@ -114,7 +114,8 @@ class SessionPanel extends StatelessWidget {
                   : _formatClock(remainingSeconds),
               key: const Key('session-clock'),
               style: Theme.of(context).textTheme.displayMedium?.copyWith(
-                color: colorScheme.onPrimaryContainer,
+                color: colorScheme.onSecondaryContainer,
+                fontFamily: 'monospace',
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.2,
                 height: 1.1,
@@ -130,7 +131,7 @@ class SessionPanel extends StatelessWidget {
                       .toDouble(),
                   minHeight: 6,
                   backgroundColor: colorScheme.surface.withValues(alpha: 0.75),
-                  color: colorScheme.primary,
+                  color: colorScheme.secondary,
                 ),
               ),
             ],

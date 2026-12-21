@@ -11,6 +11,7 @@ enum _ProjectTaskAction { delete }
 class ProjectWorkspacePane extends StatelessWidget {
   const ProjectWorkspacePane({
     required this.projects,
+    required this.tasks,
     required this.selectedProject,
     required this.view,
     required this.isLoading,
@@ -27,6 +28,7 @@ class ProjectWorkspacePane extends StatelessWidget {
   });
 
   final List<ProjectRecord> projects;
+  final List<TaskRecord> tasks;
   final ProjectRecord? selectedProject;
   final ProjectViewMode view;
   final bool isLoading;
@@ -113,23 +115,56 @@ class ProjectWorkspacePane extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 16),
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 16),
           child: Row(
             children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.layers_outlined,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                  size: 20,
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
-                child: Column(
+                child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
                       'Projects',
                       style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                          ?.copyWith(fontSize: 22, fontWeight: FontWeight.w700),
                     ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Keep related tasks together.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    const SizedBox(width: 10),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: Theme.of(context).colorScheme.surfaceContainer,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          child: Text(
+                            '${projects.length} projects',
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ),
                       ),
                     ),
                   ],
@@ -216,71 +251,121 @@ class ProjectWorkspacePane extends StatelessWidget {
         ),
       );
     }
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-      itemCount: projects.length,
-      separatorBuilder: (context, index) => const SizedBox(height: 8),
-      itemBuilder: (context, index) {
-        final project = projects[index];
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
-            ),
-          ),
-          child: ListTile(
-            key: Key('project-open-${project.id}'),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 18,
-              vertical: 6,
-            ),
-            leading: Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.primaryContainer,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(
-                Icons.folder_outlined,
-                color: Theme.of(context).colorScheme.onPrimaryContainer,
-              ),
-            ),
-            title: Text(project.name),
-            subtitle: const Text('Open project workspace'),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                PopupMenuButton<_ProjectAction>(
-                  key: Key('project-actions-${project.id}'),
-                  tooltip: 'Project actions',
-                  onSelected: (action) {
-                    switch (action) {
-                      case _ProjectAction.delete:
-                        _requestProjectDeletion(context, project);
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    PopupMenuItem(
-                      key: Key('project-delete-action-${project.id}'),
-                      value: _ProjectAction.delete,
-                      child: const Text('Delete project'),
+    return LayoutBuilder(
+      builder: (context, constraints) => GridView.builder(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: constraints.maxWidth >= 560 ? 2 : 1,
+          crossAxisSpacing: 12,
+          mainAxisSpacing: 12,
+          childAspectRatio: 2,
+        ),
+        itemCount: projects.length,
+        itemBuilder: (context, index) {
+          final project = projects[index];
+          final projectTasks = tasks
+              .where((task) => task.projectId == project.id && !task.isArchived)
+              .toList(growable: false);
+          final completedCount = projectTasks
+              .where((task) => task.isCompleted)
+              .length;
+          return Card(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              key: Key('project-open-${project.id}'),
+              mouseCursor: WidgetStateMouseCursor.clickable,
+              onTap: () => onProjectSelected(project),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .primaryContainer,
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Icon(
+                            Icons.folder_outlined,
+                            size: 19,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onPrimaryContainer,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            project.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .surfaceContainer,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            child: Text(
+                              '${projectTasks.length} tasks',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                            ),
+                          ),
+                        ),
+                        PopupMenuButton<_ProjectAction>(
+                          key: Key('project-actions-${project.id}'),
+                          tooltip: 'Project actions',
+                          onSelected: (action) {
+                            switch (action) {
+                              case _ProjectAction.delete:
+                                _requestProjectDeletion(context, project);
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem(
+                              key: Key('project-delete-action-${project.id}'),
+                              value: _ProjectAction.delete,
+                              child: const Text('Delete project'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const Spacer(),
+                    Text(
+                      '$completedCount completed · '
+                      '${projectTasks.length - completedCount} remaining',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ],
                 ),
-                Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 15,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
-              ],
+              ),
             ),
-            onTap: () => onProjectSelected(project),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -433,10 +518,10 @@ class ProjectKanbanBoard extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final sectionName = section?.name ?? 'Unassigned';
     final content = Container(
-      width: 276,
+      width: 252,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
@@ -560,11 +645,13 @@ class ProjectKanbanBoard extends StatelessWidget {
 
   Widget _buildTaskCard(BuildContext context, TaskRecord task) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final completionAnimationDuration = MediaQuery.of(context).disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 350);
     final priorityColor = switch (task.priority) {
-      TaskPriority.high => const Color(0xFFD32F2F),
+      TaskPriority.high =>
+        isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706),
       TaskPriority.medium => const Color(0xFFF9A825),
       TaskPriority.low => const Color(0xFF2E7D32),
       TaskPriority.none => const Color(0xFF9E9E9E),
@@ -587,9 +674,9 @@ class ProjectKanbanBoard extends StatelessWidget {
             : colorScheme.surface,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: task.isCompleted
-              ? colorScheme.primary.withValues(alpha: 0.3)
-              : colorScheme.outlineVariant.withValues(alpha: 0.5),
+          color: task.id == selectedTaskId
+              ? colorScheme.primary.withValues(alpha: 0.42)
+              : colorScheme.outlineVariant,
         ),
       ),
       child: Material(
@@ -605,25 +692,10 @@ class ProjectKanbanBoard extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Tooltip(
-                  message: priorityDescription,
-                  child: Semantics(
-                    label: priorityDescription,
-                    child: Container(
-                      key: Key('project-task-priority-${task.id}'),
-                      width: 4,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: priorityColor,
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 4),
                 Checkbox(
                   key: Key('project-task-completion-${task.id}'),
                   value: task.isCompleted,
+                  visualDensity: VisualDensity.compact,
                   semanticLabel: task.isCompleted
                       ? 'Mark ${task.title} as not complete'
                       : 'Mark ${task.title} as complete',
@@ -653,11 +725,75 @@ class ProjectKanbanBoard extends StatelessWidget {
                             const TextStyle(),
                         child: Text(task.title),
                       ),
-                      const SizedBox(height: 5),
-                      Text(
-                        '${task.statusName} · ${task.priority.label}',
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            task.statusName,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: colorScheme.onSurfaceVariant),
+                          ),
+                          Tooltip(
+                            message: priorityDescription,
+                            child: Semantics(
+                              label: priorityDescription,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: task.priority == TaskPriority.high
+                                      ? colorScheme.tertiaryContainer
+                                      : colorScheme.surfaceContainer,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Container(
+                                      key: Key(
+                                        'project-task-priority-${task.id}',
+                                      ),
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        color: priorityColor,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      task.priority.label,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color:
+                                                task.priority ==
+                                                    TaskPriority.high
+                                                ? colorScheme
+                                                      .onTertiaryContainer
+                                                : colorScheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (task.dueDate != null)
+                            Text(
+                              'Due ${_formatTaskDate(task.dueDate!)}',
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -699,11 +835,21 @@ class ProjectKanbanBoard extends StatelessWidget {
       feedback: Material(
         elevation: 6,
         borderRadius: BorderRadius.circular(12),
-        child: SizedBox(width: 276, child: card),
+        child: SizedBox(width: 252, child: card),
       ),
       childWhenDragging: Opacity(opacity: 0.35, child: card),
       child: card,
     );
+  }
+
+  String _formatTaskDate(DateTime date) {
+    final now = DateTime.now();
+    if (date.year == now.year &&
+        date.month == now.month &&
+        date.day == now.day) {
+      return 'Today';
+    }
+    return '${date.month}/${date.day}';
   }
 
   Future<void> _requestSectionCreation(BuildContext context) async {

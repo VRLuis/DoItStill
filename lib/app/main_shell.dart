@@ -9,6 +9,7 @@ import '../features/persistence/local_database.dart';
 import '../features/preferences/theme_preference.dart';
 import '../presentation/persistence_error_presenter.dart';
 import '../features/sessions/session_coordinator.dart';
+import '../features/sessions/session_repository.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/tasks/task_workspace.dart';
 import 'persistence_actions_dialog.dart';
@@ -179,6 +180,12 @@ class _MainShellState extends State<MainShell> {
       key: const Key('sidebar-create-task'),
       tooltip: 'Create task',
       onPressed: () => unawaited(_requestQuickCaptureInApp()),
+      style: IconButton.styleFrom(
+        backgroundColor: Theme.of(context).colorScheme.primary,
+        foregroundColor: Theme.of(context).colorScheme.onPrimary,
+        minimumSize: const Size(44, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
       icon: const Icon(Icons.add_rounded),
     );
   }
@@ -431,7 +438,10 @@ class _MainShellState extends State<MainShell> {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final isCompact = constraints.maxWidth < 760;
+        final isNarrow = constraints.maxWidth < 760;
+        final isTextScaled = MediaQuery.textScalerOf(context).scale(1) > 1.5;
+        final isCompact =
+            constraints.maxWidth < 500 || (isNarrow && isTextScaled);
         final destination = _destinations[_selectedIndex];
 
         final needsRecovery =
@@ -442,38 +452,79 @@ class _MainShellState extends State<MainShell> {
 
         return Scaffold(
           appBar: AppBar(
+            titleSpacing: 16,
             title: Row(
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primary,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    Icons.center_focus_strong_rounded,
-                    color: Theme.of(context).colorScheme.onPrimary,
-                    size: 23,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.center,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text('DoRightNow'),
-                    Text(
-                      'A CALMER WAY TO FOCUS',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        letterSpacing: 1.2,
-                        fontWeight: FontWeight.w600,
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: Theme.of(context).colorScheme.primary
+                              .withValues(alpha: 0.2),
+                        ),
                       ),
+                      child: Icon(
+                        Icons.center_focus_strong_rounded,
+                        color: Theme.of(context).colorScheme.primary,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Text(
+                          'DoRightNow',
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                                height: 1,
+                              ),
+                        ),
+                        Text(
+                          'A CALMER WAY TO FOCUS',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                                fontSize: 9.5,
+                                letterSpacing: 1.4,
+                                fontWeight: FontWeight.w600,
+                                height: 1,
+                              ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
+                if (!isNarrow && widget.sessionCoordinator != null) ...[
+                  const Spacer(),
+                  Flexible(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 400),
+                      child: _SessionTimerPill(
+                        coordinator: widget.sessionCoordinator!,
+                        onOpenPomodoro: () => _selectDestination(
+                          _destinations.indexWhere(
+                            (item) =>
+                                item.section == TaskWorkspaceSection.pomodoro,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                ],
               ],
             ),
             actions: [
@@ -505,40 +556,38 @@ class _MainShellState extends State<MainShell> {
           body: Row(
             children: [
               if (!isCompact) ...[
-                NavigationRail(
-                  selectedIndex: _selectedIndex,
-                  onDestinationSelected: _selectDestination,
-                  labelType: NavigationRailLabelType.all,
-                  leading: Padding(
-                    padding: const EdgeInsets.only(top: 16, bottom: 12),
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+                SizedBox(
+                  width: isNarrow ? 68 : 82,
+                  child: NavigationRail(
+                    minWidth: isNarrow ? 68 : 82,
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: _selectDestination,
+                    labelType: NavigationRailLabelType.all,
+                    leading: Padding(
+                      padding: const EdgeInsets.only(top: 16, bottom: 12),
                       child: _buildQuickCaptureButton(),
                     ),
-                  ),
-                  destinations: [
-                    for (final item in _destinations)
-                      NavigationRailDestination(
-                        icon: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Icon(item.icon),
-                        ),
-                        selectedIcon: MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: Icon(item.selectedIcon),
-                        ),
-                        label: MouseRegion(
-                          key: Key(
-                            'navigation-destination-cursor-${item.label}',
+                    destinations: [
+                      for (final item in _destinations)
+                        NavigationRailDestination(
+                          icon: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Icon(item.icon),
                           ),
-                          cursor: SystemMouseCursors.click,
-                          child: Text(item.label),
+                          selectedIcon: MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: Icon(item.selectedIcon),
+                          ),
+                          label: MouseRegion(
+                            key: Key(
+                              'navigation-destination-cursor-${item.label}',
+                            ),
+                            cursor: SystemMouseCursors.click,
+                            child: Text(item.label),
+                          ),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
                 const VerticalDivider(width: 1),
               ],
@@ -727,6 +776,197 @@ class _GlobalShortcutSettingsDialogState
       ),
     ],
   );
+}
+
+class _SessionTimerPill extends StatefulWidget {
+  const _SessionTimerPill({
+    required this.coordinator,
+    required this.onOpenPomodoro,
+  });
+
+  final SessionCoordinator coordinator;
+  final VoidCallback onOpenPomodoro;
+
+  @override
+  State<_SessionTimerPill> createState() => _SessionTimerPillState();
+}
+
+class _SessionTimerPillState extends State<_SessionTimerPill> {
+  SessionRecord? _activeSession;
+  StreamSubscription<SessionStateUpdate>? _sessionSubscription;
+  Timer? _displayTicker;
+
+  @override
+  void initState() {
+    super.initState();
+    _activeSession = widget.coordinator.currentState?.activeSession;
+    _listenForSessionState();
+    _updateTicker();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SessionTimerPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.coordinator != widget.coordinator) {
+      unawaited(_sessionSubscription?.cancel());
+      _activeSession = widget.coordinator.currentState?.activeSession;
+      _listenForSessionState();
+      _updateTicker();
+    }
+  }
+
+  @override
+  void dispose() {
+    _displayTicker?.cancel();
+    unawaited(_sessionSubscription?.cancel());
+    super.dispose();
+  }
+
+  void _listenForSessionState() {
+    _sessionSubscription = widget.coordinator.stateChanges.listen((update) {
+      if (!mounted) {
+        return;
+      }
+      setState(() => _activeSession = update.snapshot.activeSession);
+      _updateTicker();
+    });
+  }
+
+  void _updateTicker() {
+    _displayTicker?.cancel();
+    if (_activeSession?.status == SessionStatus.running) {
+      _displayTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (mounted) {
+          setState(() {});
+        }
+      });
+    }
+  }
+
+  Future<void> _toggleSession() async {
+    final activeSession = _activeSession;
+    if (activeSession == null) {
+      return;
+    }
+    try {
+      switch (activeSession.status) {
+        case SessionStatus.running:
+          await widget.coordinator.pauseSession(activeSession.id);
+        case SessionStatus.paused:
+          await widget.coordinator.resumeSession(activeSession.id);
+        case SessionStatus.completed:
+          return;
+      }
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final activeSession = _activeSession;
+    if (activeSession == null) {
+      return const SizedBox.shrink();
+    }
+    final colorScheme = Theme.of(context).colorScheme;
+    final isRunning = activeSession.status == SessionStatus.running;
+    final elapsedSeconds = activeSession.elapsedAt(DateTime.now());
+    final targetSeconds = activeSession.targetSeconds;
+    final displayedSeconds = targetSeconds == null
+        ? elapsedSeconds
+        : (targetSeconds - elapsedSeconds).clamp(0, 1 << 31);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 170) {
+          return const SizedBox.shrink();
+        }
+        return Container(
+          key: const Key('active-session-timer-pill'),
+          padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+          decoration: BoxDecoration(
+            color: colorScheme.surface,
+            border: Border.all(color: colorScheme.outlineVariant),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: isRunning
+                      ? colorScheme.secondary
+                      : colorScheme.onSurfaceVariant,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Tooltip(
+                  message: 'Open focus timer',
+                  child: InkWell(
+                    onTap: widget.onOpenPomodoro,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Text(
+                      activeSession.taskTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 1,
+                height: 16,
+                color: colorScheme.outlineVariant,
+              ),
+              const SizedBox(width: 10),
+              Text(
+                _formatSessionTime(displayedSeconds),
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: colorScheme.secondary,
+                  fontFamily: 'monospace',
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                tooltip: isRunning ? 'Pause timer' : 'Resume timer',
+                onPressed: _toggleSession,
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  backgroundColor: colorScheme.secondaryContainer,
+                  foregroundColor: colorScheme.onSecondaryContainer,
+                ),
+                icon: Icon(
+                  isRunning ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: 18,
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  String _formatSessionTime(int seconds) {
+    final minutes = seconds ~/ 60;
+    final remainingSeconds = seconds % 60;
+    return '${minutes.toString().padLeft(2, '0')}:'
+        '${remainingSeconds.toString().padLeft(2, '0')}';
+  }
 }
 
 class _ShellDestination {

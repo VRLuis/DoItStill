@@ -760,7 +760,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         ? const SizedBox.shrink()
         : _buildCenteredContent(
             _buildTaskListPane(projectList: true),
-            maxWidth: 1000,
+            maxWidth: 760,
           );
     final kanbanContent = project == null
         ? const SizedBox.shrink()
@@ -785,11 +785,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             maxWidth: 1440,
           );
 
+    final workspaceWidth = project?.viewMode == ProjectViewMode.kanban
+        ? 1440.0
+        : 760.0;
     return Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1440),
+        constraints: BoxConstraints(maxWidth: workspaceWidth),
         child: ProjectWorkspacePane(
           projects: _projects,
+          tasks: _tasks,
           selectedProject: project,
           view: project?.viewMode ?? ProjectViewMode.list,
           isLoading: _isLoading,
@@ -1286,7 +1290,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (widget.section == TaskWorkspaceSection.projects) {
       return _buildProjectsWorkspace();
     }
-    return _buildCenteredContent(_buildTaskListPane(), maxWidth: 1000);
+    return _buildCenteredContent(_buildTaskListPane(), maxWidth: 760);
   }
 
   Widget _buildStandalonePomodoro() {

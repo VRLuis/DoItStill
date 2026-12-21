@@ -359,29 +359,59 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
 }
 
 ThemeData _buildTheme(Brightness brightness) {
-  const seedColor = Color(0xFF397564);
   final isDark = brightness == Brightness.dark;
   final baseColorScheme = ColorScheme.fromSeed(
-    seedColor: seedColor,
+    seedColor: const Color(0xFF4F63D2),
     brightness: brightness,
   );
-  final appSurface = isDark ? const Color(0xFF1D2823) : const Color(0xFFFCFBF8);
+  final appSurface = isDark ? const Color(0xFF161920) : Colors.white;
   final colorScheme = baseColorScheme.copyWith(
-    surface: isDark ? const Color(0xFF202A26) : const Color(0xFFFFFEFA),
+    primary: isDark ? const Color(0xFF7B8FF5) : const Color(0xFF4F63D2),
+    onPrimary: isDark ? const Color(0xFF111318) : Colors.white,
+    primaryContainer: isDark
+        ? const Color(0xFF232834)
+        : const Color(0xFFEEF0FB),
+    onPrimaryContainer: isDark
+        ? const Color(0xFF9BA9FA)
+        : const Color(0xFF3E50B8),
+    secondary: isDark ? const Color(0xFF2DD4BF) : const Color(0xFF0F766E),
+    onSecondary: isDark ? const Color(0xFF0A1A18) : Colors.white,
+    secondaryContainer: isDark
+        ? const Color(0xFF18312F)
+        : const Color(0xFFEAF5F3),
+    onSecondaryContainer: isDark
+        ? const Color(0xFF2DD4BF)
+        : const Color(0xFF0F766E),
+    tertiary: isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706),
+    onTertiary: isDark ? const Color(0xFF241403) : Colors.white,
+    tertiaryContainer: isDark
+        ? const Color(0xFF332717)
+        : const Color(0xFFFCF0E2),
+    onTertiaryContainer: isDark
+        ? const Color(0xFFFBBF24)
+        : const Color(0xFF9A4F00),
+    surface: isDark ? const Color(0xFF1B1F27) : Colors.white,
+    onSurface: isDark ? const Color(0xFFF1F3F7) : const Color(0xFF141821),
+    onSurfaceVariant: isDark
+        ? const Color(0xFF949EB0)
+        : const Color(0xFF5A6478),
+    outline: isDark ? const Color(0xFF394151) : const Color(0xFFCDD3DE),
+    outlineVariant: isDark ? const Color(0xFF2A303C) : const Color(0xFFE4E7EC),
     surfaceContainerLowest: isDark
-        ? const Color(0xFF141B18)
+        ? const Color(0xFF14171D)
+        : const Color(0xFFF7F8FA),
+    surfaceContainerLow: isDark
+        ? const Color(0xFF1B1F27)
         : const Color(0xFFFFFFFF),
-    surfaceContainerLow: appSurface,
     surfaceContainer: isDark
-        ? const Color(0xFF25302B)
-        : const Color(0xFFF5F3EE),
+        ? const Color(0xFF232834)
+        : const Color(0xFFEEF1F6),
     surfaceContainerHigh: isDark
-        ? const Color(0xFF2C3832)
-        : const Color(0xFFEDEBE5),
+        ? const Color(0xFF212630)
+        : const Color(0xFFF5F7FB),
     surfaceContainerHighest: isDark
-        ? const Color(0xFF36433D)
-        : const Color(0xFFE5E3DC),
-    outlineVariant: isDark ? const Color(0xFF46534C) : const Color(0xFFDEDDD6),
+        ? const Color(0xFF232834)
+        : const Color(0xFFEEF1F6),
   );
   const buttonStyle = ButtonStyle(
     mouseCursor: WidgetStateMouseCursor.clickable,
@@ -413,6 +443,7 @@ ThemeData _buildTheme(Brightness brightness) {
     iconButtonTheme: IconButtonThemeData(style: buttonStyle),
     checkboxTheme: const CheckboxThemeData(
       mouseCursor: WidgetStateMouseCursor.clickable,
+      shape: CircleBorder(),
     ),
     switchTheme: const SwitchThemeData(
       mouseCursor: WidgetStateMouseCursor.clickable,
@@ -421,35 +452,42 @@ ThemeData _buildTheme(Brightness brightness) {
       mouseCursor: WidgetStateMouseCursor.clickable,
     ),
     scaffoldBackgroundColor: isDark
-        ? const Color(0xFF141B18)
-        : const Color(0xFFF4F2ED),
+        ? const Color(0xFF111318)
+        : const Color(0xFFF7F8FA),
     appBarTheme: AppBarTheme(
       backgroundColor: appSurface,
       foregroundColor: colorScheme.onSurface,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
-      toolbarHeight: 76,
+      toolbarHeight: 60,
+      shape: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
       titleTextStyle: TextStyle(
         color: colorScheme.onSurface,
-        fontSize: 19,
+        fontSize: 15,
         fontWeight: FontWeight.w700,
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: appSurface,
+      backgroundColor: isDark
+          ? const Color(0xFF161920)
+          : const Color(0xFFF2F4F8),
       indicatorColor: colorScheme.primaryContainer,
       indicatorShape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(999),
       ),
-      minWidth: 76,
+      minWidth: 82,
       groupAlignment: -0.75,
       selectedIconTheme: IconThemeData(color: colorScheme.onPrimaryContainer),
       unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
       selectedLabelTextStyle: TextStyle(
         color: colorScheme.onSurface,
+        fontSize: 10.5,
         fontWeight: FontWeight.w600,
       ),
-      unselectedLabelTextStyle: TextStyle(color: colorScheme.onSurfaceVariant),
+      unselectedLabelTextStyle: TextStyle(
+        color: colorScheme.onSurfaceVariant,
+        fontSize: 10.5,
+      ),
     ),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: appSurface,
@@ -460,7 +498,7 @@ ThemeData _buildTheme(Brightness brightness) {
     dialogTheme: DialogThemeData(
       backgroundColor: appSurface,
       surfaceTintColor: Colors.transparent,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
@@ -483,9 +521,7 @@ ThemeData _buildTheme(Brightness brightness) {
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: isDark
-          ? colorScheme.surfaceContainerLow
-          : const Color(0xFFF8F7F2),
+      fillColor: colorScheme.surfaceContainerLowest,
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
@@ -511,7 +547,7 @@ ThemeData _buildTheme(Brightness brightness) {
       elevation: 0,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(color: colorScheme.outlineVariant),
       ),
     ),

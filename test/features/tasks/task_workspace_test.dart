@@ -12,6 +12,49 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('header timer follows the active session and toggles pause', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final sessionStore = _MemorySessionStore()..setNow(DateTime.now());
+    final coordinator = _coordinator(sessionStore);
+    await coordinator.startSession(
+      taskId: null,
+      taskTitle: 'Focused writing',
+      mode: SessionMode.stopwatch,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MainShell(
+          taskRepository: taskRepository,
+          sessionCoordinator: coordinator,
+        ),
+      ),
+    );
+
+    final timerPill = find.byKey(const Key('active-session-timer-pill'));
+    await _pumpUntil(tester, timerPill);
+    expect(
+      find.descendant(of: timerPill, matching: find.text('Focused writing')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: timerPill, matching: find.text('00:00')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Pause timer'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Resume timer'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Resume timer'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Pause timer'), findsOneWidget);
+  });
+
   testWidgets('opens task details in a popup over the section content', (
     tester,
   ) async {
@@ -33,7 +76,7 @@ void main() {
     await _pumpUntil(tester, find.text('Centered task'));
 
     final centeredContent = find.byKey(const Key('centered-section-content'));
-    expect(tester.getSize(centeredContent).width, 1000);
+    expect(tester.getSize(centeredContent).width, 760);
     expect(tester.getRect(centeredContent).center.dx, 640);
     expect(find.text('Select a task to view its details.'), findsNothing);
     await tester.tap(find.text('Centered task').first);
@@ -1721,7 +1764,7 @@ void main() {
                   as BoxDecoration)
               .color!;
 
-      expect(priorityColor(1), const Color(0xFFD32F2F));
+      expect(priorityColor(1), const Color(0xFFD97706));
       expect(priorityColor(2), const Color(0xFF2E7D32));
       expect(priorityColor(3), const Color(0xFFF9A825));
       expect(priorityColor(4), const Color(0xFF9E9E9E));
@@ -2596,6 +2639,8 @@ class _MemorySessionStore implements SessionStore {
   DateTime _now = DateTime.utc(2026, 12, 14, 12);
 
   DateTime get now => _now;
+
+  void setNow(DateTime now) => _now = now;
 
   void elapse(Duration duration) {
     _now = _now.add(duration);

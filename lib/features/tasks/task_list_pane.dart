@@ -106,23 +106,39 @@ class TaskListPane extends StatelessWidget {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: SwitchListTile(
-            dense: true,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
-            secondary: Icon(
-              Icons.archive_outlined,
-              color: colorScheme.onSurfaceVariant,
-              size: 19,
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
+            decoration: BoxDecoration(
+              color: colorScheme.surface,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: colorScheme.outlineVariant),
             ),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colorScheme.outlineVariant),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Icon(
+                  Icons.archive_outlined,
+                  color: colorScheme.onSurfaceVariant,
+                  size: 17,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Show archived',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Switch(
+                  key: const Key('task-archived-toggle'),
+                  value: includeArchived,
+                  onChanged: onArchivedVisibilityChanged,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ],
             ),
-            tileColor: colorScheme.surfaceContainerLow,
-            title: const Text('Include archived'),
-            value: includeArchived,
-            onChanged: onArchivedVisibilityChanged,
           ),
         ),
         if (isLoading && tasks.isEmpty)
@@ -333,22 +349,14 @@ class TaskListPane extends StatelessWidget {
 
   Widget _buildTaskTile(BuildContext context, TaskRecord task) {
     final colorScheme = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final completionAnimationDuration = MediaQuery.of(context).disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 350);
     final isSelected = task.id == selectedTaskId;
-    final subtitle = [task.statusName, task.priority.label];
-    if (task.dueDate != null) {
-      subtitle.add('Due ${_formatDate(task.dueDate!)}');
-    }
-    if (task.projectName != null) {
-      subtitle.add(task.projectName!);
-    }
-    if (task.tags.isNotEmpty) {
-      subtitle.add(task.tags.join(', '));
-    }
     final priorityColor = switch (task.priority) {
-      TaskPriority.high => const Color(0xFFD32F2F),
+      TaskPriority.high =>
+        isDark ? const Color(0xFFF59E0B) : const Color(0xFFD97706),
       TaskPriority.medium => const Color(0xFFF9A825),
       TaskPriority.low => const Color(0xFF2E7D32),
       TaskPriority.none => const Color(0xFF9E9E9E),
@@ -359,10 +367,16 @@ class TaskListPane extends StatelessWidget {
       TaskPriority.low => 'Low priority',
       TaskPriority.none => 'No priority',
     };
+    final priorityLabelColor = task.priority == TaskPriority.high
+        ? colorScheme.onTertiaryContainer
+        : colorScheme.onSurfaceVariant;
+    final priorityLabelBackground = task.priority == TaskPriority.high
+        ? colorScheme.tertiaryContainer
+        : colorScheme.surfaceContainer;
 
     return Padding(
       key: ValueKey<int>(task.id),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       child: AnimatedContainer(
         key: Key('task-completion-animation-${task.id}'),
         duration: completionAnimationDuration,
@@ -373,19 +387,26 @@ class TaskListPane extends StatelessWidget {
               : task.isCompleted
               ? colorScheme.surfaceContainerHighest
               : colorScheme.surface,
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isSelected
-                ? colorScheme.primary.withValues(alpha: 0.4)
+                ? colorScheme.primary.withValues(alpha: 0.42)
                 : task.isCompleted
-                ? colorScheme.primary.withValues(alpha: 0.3)
-                : colorScheme.outlineVariant.withValues(alpha: 0.5),
+                ? colorScheme.outlineVariant
+                : colorScheme.outlineVariant,
           ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.025),
+              blurRadius: 2,
+              offset: const Offset(0, 1),
+            ),
+          ],
         ),
         child: Material(
           color: Colors.transparent,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+            borderRadius: BorderRadius.circular(12),
           ),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
@@ -393,25 +414,9 @@ class TaskListPane extends StatelessWidget {
             mouseCursor: WidgetStateMouseCursor.clickable,
             onTap: () => onTaskSelected(task),
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
               child: Row(
                 children: [
-                  Tooltip(
-                    message: priorityDescription,
-                    child: Semantics(
-                      label: priorityDescription,
-                      child: Container(
-                        key: Key('task-priority-${task.id}'),
-                        width: 4,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: priorityColor,
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
                   Tooltip(
                     message: task.isCompleted
                         ? 'Mark ${task.title} as not complete'
@@ -419,6 +424,7 @@ class TaskListPane extends StatelessWidget {
                     child: Checkbox(
                       key: Key('task-completion-${task.id}'),
                       value: task.isCompleted,
+                      visualDensity: VisualDensity.compact,
                       semanticLabel: task.isCompleted
                           ? 'Mark ${task.title} as not complete'
                           : 'Mark ${task.title} as complete',
@@ -426,12 +432,6 @@ class TaskListPane extends StatelessWidget {
                           onTaskCompletionChanged(task, value ?? false),
                     ),
                   ),
-                  if (task.isArchived)
-                    Icon(
-                      Icons.archive_outlined,
-                      color: colorScheme.onSurfaceVariant,
-                      size: 18,
-                    ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Column(
@@ -457,13 +457,83 @@ class TaskListPane extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        const SizedBox(height: 3),
-                        Text(
-                          subtitle.join(' · '),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colorScheme.onSurfaceVariant),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              task.statusName,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            Tooltip(
+                              message: priorityDescription,
+                              child: Semantics(
+                                label: priorityDescription,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: priorityLabelBackground,
+                                    borderRadius: BorderRadius.circular(5),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        key: Key('task-priority-${task.id}'),
+                                        width: 6,
+                                        height: 6,
+                                        decoration: BoxDecoration(
+                                          color: priorityColor,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        task.priority.label,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: priorityLabelColor,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (task.projectName != null)
+                              _buildMetadataPill(context, task.projectName!),
+                            if (task.dueDate != null)
+                              Text(
+                                'Due ${_formatDate(task.dueDate!)}',
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            for (final tag in task.tags)
+                              _buildMetadataPill(context, '#$tag'),
+                            if (task.isArchived)
+                              _buildMetadataPill(context, 'Archived'),
+                            if (task.note.trim().isNotEmpty)
+                              Tooltip(
+                                message: 'Has notes',
+                                child: Icon(
+                                  Icons.sticky_note_2_outlined,
+                                  size: 15,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
@@ -472,6 +542,14 @@ class TaskListPane extends StatelessWidget {
                     key: Key('task-quick-play-${task.id}'),
                     tooltip: 'Quick play: ${task.title}',
                     onPressed: () => onQuickPlay(task),
+                    style: IconButton.styleFrom(
+                      backgroundColor: colorScheme.secondaryContainer,
+                      foregroundColor: colorScheme.onSecondaryContainer,
+                      minimumSize: const Size(36, 36),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(9),
+                      ),
+                    ),
                     icon: Icon(
                       Icons.play_arrow_rounded,
                       semanticLabel: 'Quick play: ${task.title}',
@@ -500,6 +578,22 @@ class TaskListPane extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _buildMetadataPill(BuildContext context, String label) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: colorScheme.onSurfaceVariant),
       ),
     );
   }
