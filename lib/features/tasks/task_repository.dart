@@ -23,6 +23,21 @@ enum TaskPriority {
       .firstWhere((priority) => priority.databaseValue == value);
 }
 
+enum ProjectViewMode {
+  list('list'),
+  kanban('kanban');
+
+  const ProjectViewMode(this.databaseValue);
+
+  final String databaseValue;
+
+  static ProjectViewMode fromDatabaseValue(String value) =>
+      ProjectViewMode.values.firstWhere(
+        (viewMode) => viewMode.databaseValue == value,
+        orElse: () => ProjectViewMode.list,
+      );
+}
+
 class TaskStatus {
   const TaskStatus({
     required this.id,
@@ -42,13 +57,23 @@ class TaskStatus {
 }
 
 class ProjectRecord {
-  const ProjectRecord({required this.id, required this.name});
+  const ProjectRecord({
+    required this.id,
+    required this.name,
+    this.viewMode = ProjectViewMode.list,
+  });
 
   final int id;
   final String name;
+  final ProjectViewMode viewMode;
 
-  factory ProjectRecord.fromRow(Map<String, Object?> row) =>
-      ProjectRecord(id: row['id']! as int, name: row['name']! as String);
+  factory ProjectRecord.fromRow(Map<String, Object?> row) => ProjectRecord(
+    id: row['id']! as int,
+    name: row['name']! as String,
+    viewMode: ProjectViewMode.fromDatabaseValue(
+      row['view_mode'] as String? ?? ProjectViewMode.list.databaseValue,
+    ),
+  );
 }
 
 class ProjectSectionRecord {
@@ -146,6 +171,11 @@ abstract interface class TaskStore {
   Future<List<ProjectRecord>> getProjects();
 
   Future<ProjectRecord> createProject({required String name});
+
+  Future<void> updateProjectView(
+    int projectId, {
+    required ProjectViewMode viewMode,
+  });
 
   Future<void> deleteProject(int projectId);
 
@@ -261,6 +291,27 @@ class TaskRepository implements TaskStore {
       await _createDefaultProjectSections(transaction, projectId);
       return ProjectRecord(id: projectId, name: trimmedName);
     });
+  }
+
+  @override
+  Future<void> updateProjectView(
+    int projectId, {
+    required ProjectViewMode viewMode,
+  }) async {
+    final updated = await _localDatabase.write<bool>(_database, (
+      transaction,
+    ) async {
+      return await transaction.update(
+            'projects',
+            {'view_mode': viewMode.databaseValue},
+            where: 'id = ?',
+            whereArgs: [projectId],
+          ) >
+          0;
+    });
+    if (!updated) {
+      throw StateError('The selected project no longer exists.');
+    }
   }
 
   @override

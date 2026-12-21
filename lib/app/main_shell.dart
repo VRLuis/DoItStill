@@ -449,12 +449,12 @@ class _MainShellState extends State<MainShell> {
                   width: 40,
                   height: 40,
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                    borderRadius: BorderRadius.circular(13),
+                    color: Theme.of(context).colorScheme.primary,
+                    borderRadius: BorderRadius.circular(14),
                   ),
                   child: Icon(
                     Icons.center_focus_strong_rounded,
-                    color: Theme.of(context).colorScheme.primary,
+                    color: Theme.of(context).colorScheme.onPrimary,
                     size: 23,
                   ),
                 ),
@@ -465,10 +465,10 @@ class _MainShellState extends State<MainShell> {
                   children: [
                     const Text('DoRightNow'),
                     Text(
-                      'FOCUS · NOTES · TASKS',
+                      'A CALMER WAY TO FOCUS',
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        letterSpacing: 1.1,
+                        letterSpacing: 1.2,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -510,8 +510,14 @@ class _MainShellState extends State<MainShell> {
                   onDestinationSelected: _selectDestination,
                   labelType: NavigationRailLabelType.all,
                   leading: Padding(
-                    padding: const EdgeInsets.only(top: 12, bottom: 8),
-                    child: _buildQuickCaptureButton(),
+                    padding: const EdgeInsets.only(top: 16, bottom: 12),
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                      child: _buildQuickCaptureButton(),
+                    ),
                   ),
                   destinations: [
                     for (final item in _destinations)

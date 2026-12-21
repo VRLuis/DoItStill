@@ -1,7 +1,7 @@
 # Interface and Navigation
 
 - **Status:** MVP.
-- **Goal:** Present tasks, filters, timer, and notes in a unified workspace.
+- **Goal:** Present tasks, timer, and notes in a unified workspace.
 - **Dependencies:** task and notes management; timer and focus sessions.
 
 ## Scope
@@ -19,7 +19,7 @@
 
 ## Acceptance Criteria
 
-- Users can navigate between filters and select a task without losing its note association.
+- Users can navigate between task sections and select a task without losing its note association.
 - The active section content is centered in the available workspace; task details are not shown in a permanent side panel.
 - Opening a task displays its notes and metadata in a dialog, and closing it preserves note edits.
 - The centered content and task-details dialog remain usable at narrow window sizes and with operating-system text scaling.
@@ -28,7 +28,7 @@
 - Enabled buttons and other clickable controls show a pointer cursor on hover.
 - Task-list sections show an Add task action after their tasks; Today-created tasks default to due today.
 - Task lists are grouped by project, with completed tasks shown after active tasks.
-- Projects can be created independently, opened, and switched between List and Kanban views; each board section can create tasks assigned to that section.
+- Projects can be created independently, opened, and switched between List and Kanban views; the selected view is remembered per project, and each board section can create tasks assigned to that section.
 - Projects can be deleted without deleting their tasks; populated sections can be deleted after their tasks are moved elsewhere.
 - The sidebar plus opens quick capture, task lists have one contextual Add task action, and project board sections expose their own add action.
 - The application provides a light or dark theme and can adapt to the system theme.

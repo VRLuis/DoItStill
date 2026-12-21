@@ -74,7 +74,7 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 8;
+  static const int _schemaVersion = 9;
   static const String _jsonFormat = 'do_right_now_database';
   static const Map<String, Object?> _defaultSessionSettingsRow = {
     'id': 1,
@@ -770,6 +770,8 @@ class LocalDatabase {
         await _createSchemaV7(database);
       case 7:
         await _createSchemaV8(database);
+      case 8:
+        await _createSchemaV9(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -1102,6 +1104,14 @@ class LocalDatabase {
         );
       }
     }
+  }
+
+  Future<void> _createSchemaV9(DatabaseExecutor database) async {
+    await database.execute('''
+      ALTER TABLE projects
+      ADD COLUMN view_mode TEXT NOT NULL DEFAULT 'list'
+        CHECK (view_mode IN ('list', 'kanban'))
+    ''');
   }
 
   static DatabaseFactory _createDesktopDatabaseFactory() {

@@ -61,10 +61,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   int? _pomodoroTaskId;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
-  TaskListFilter _taskListFilter = TaskListFilter.all;
-  ProjectWorkspaceView _projectView = ProjectWorkspaceView.list;
-  String? _projectFilter;
-  String? _tagFilter;
   bool _isLoading = true;
   String? _loadError;
   Timer? _displayTicker;
@@ -106,7 +102,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   List<TaskRecord> get _visibleTasks =>
-      _tasks.where(_matchesTaskFilters).toList(growable: false);
+      _tasks.where(_matchesWorkspaceSection).toList(growable: false);
 
   String get _sectionTitle => switch (widget.section) {
     TaskWorkspaceSection.today => 'Today',
@@ -127,18 +123,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     return names;
   }
 
-  List<String> get _tagNames {
-    final names = _tasks.expand((task) => task.tags).toSet().toList();
-    names.sort(
-      (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
-    );
-    return names;
-  }
-
-  bool _matchesTaskFilters(TaskRecord task) {
+  bool _matchesWorkspaceSection(TaskRecord task) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final matchesSection = switch (widget.section) {
+    return switch (widget.section) {
       TaskWorkspaceSection.today =>
         task.dueDate != null &&
             _dateOnly(task.dueDate!).isAtSameMomentAs(today),
@@ -148,24 +136,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _selectedProjectId != null && task.projectId == _selectedProjectId,
       TaskWorkspaceSection.pomodoro => false,
     };
-    final matchesDateFilter = switch (_taskListFilter) {
-      TaskListFilter.all => true,
-      TaskListFilter.today =>
-        task.dueDate != null &&
-            _dateOnly(task.dueDate!).isAtSameMomentAs(today),
-      TaskListFilter.upcoming =>
-        task.dueDate != null && _dateOnly(task.dueDate!).isAfter(today),
-      TaskListFilter.highPriority => task.priority == TaskPriority.high,
-    };
-    return matchesSection &&
-        matchesDateFilter &&
-        (_projectFilter == null || task.projectName == _projectFilter) &&
-        (_tagFilter == null || task.tags.contains(_tagFilter));
   }
 
-  void _clearSelectionIfFilteredOut() {
+  void _clearSelectionIfOutsideSection() {
     final selectedTask = _selectedTask;
-    if (selectedTask != null && !_matchesTaskFilters(selectedTask)) {
+    if (selectedTask != null && !_matchesWorkspaceSection(selectedTask)) {
       _noteSaveTimer?.cancel();
       _selectedTaskId = null;
       _sessionHistory = const [];
@@ -250,11 +225,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       return;
     }
     setState(() {
-      _taskListFilter = TaskListFilter.all;
-      _projectFilter = null;
-      _tagFilter = null;
       if (noteSaved) {
-        _clearSelectionIfFilteredOut();
+        _clearSelectionIfOutsideSection();
       }
       if (section != TaskWorkspaceSection.inbox) {
         _recentSessions = const [];
@@ -337,7 +309,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       final activeSession = await widget.sessionCoordinator.getActiveSession();
       final selectedTaskId =
           tasks.any(
-            (task) => task.id == _selectedTaskId && _matchesTaskFilters(task),
+            (task) =>
+                task.id == _selectedTaskId && _matchesWorkspaceSection(task),
           )
           ? _selectedTaskId
           : null;
@@ -371,19 +344,11 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _projectController.text = selectedTask?.projectName ?? '';
           _tagsController.text = selectedTask?.tags.join(', ') ?? '';
         }
-        if (_projectFilter != null &&
-            !tasks.any((task) => task.projectName == _projectFilter)) {
-          _projectFilter = null;
-        }
         if (_pomodoroTaskId != null &&
             !tasks.any(
               (task) => task.id == _pomodoroTaskId && !task.isArchived,
             )) {
           _pomodoroTaskId = null;
-        }
-        if (_tagFilter != null &&
-            !tasks.any((task) => task.tags.contains(_tagFilter))) {
-          _tagFilter = null;
         }
       });
       _refreshTaskDetailsDialog();
@@ -653,8 +618,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         title: parsedTitle.title,
         priority:
             parsedTitle.priority ??
-            (widget.section == TaskWorkspaceSection.highPriority ||
-                    _taskListFilter == TaskListFilter.highPriority
+            (widget.section == TaskWorkspaceSection.highPriority
                 ? TaskPriority.high
                 : TaskPriority.medium),
         dueDate: parsedTitle.dueDate ?? _defaultDueDateForCurrentSection(now),
@@ -675,12 +639,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   DateTime? _defaultDueDateForCurrentSection(DateTime now) {
     final today = DateTime(now.year, now.month, now.day);
-    if (widget.section == TaskWorkspaceSection.today ||
-        _taskListFilter == TaskListFilter.today) {
+    if (widget.section == TaskWorkspaceSection.today) {
       return today;
-    }
-    if (_taskListFilter == TaskListFilter.upcoming) {
-      return today.add(const Duration(days: 1));
     }
     return null;
   }
@@ -700,7 +660,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       }
       setState(() {
         _selectedProjectId = project.id;
-        _projectView = ProjectWorkspaceView.list;
       });
       await _load();
     } on PersistenceException catch (error) {
@@ -758,8 +717,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
     setState(() {
       _selectedProjectId = project.id;
-      _projectView = ProjectWorkspaceView.list;
-      _clearSelectionIfFilteredOut();
+      _clearSelectionIfOutsideSection();
     });
     await _load();
   }
@@ -771,17 +729,21 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     setState(() {
       _selectedProjectId = null;
       _projectSections = const [];
-      _clearSelectionIfFilteredOut();
+      _clearSelectionIfOutsideSection();
     });
   }
 
-  void _setProjectView(ProjectWorkspaceView view) {
-    if (view == _projectView) {
+  Future<void> _setProjectView(ProjectViewMode viewMode) async {
+    final project = _selectedProject;
+    if (project == null || viewMode == project.viewMode) {
       return;
     }
-    setState(() {
-      _projectView = view;
-    });
+    await _runWrite(
+      () => widget.taskRepository.updateProjectView(
+        project.id,
+        viewMode: viewMode,
+      ),
+    );
   }
 
   Future<void> _moveTaskToProjectSection(
@@ -829,7 +791,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         child: ProjectWorkspacePane(
           projects: _projects,
           selectedProject: project,
-          view: _projectView,
+          view: project?.viewMode ?? ProjectViewMode.list,
           isLoading: _isLoading,
           loadError: _loadError,
           listContent: listContent,
@@ -1316,39 +1278,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     ),
   );
 
-  Future<void> _setDateFilter(TaskListFilter? filter) async {
-    if (filter == null) {
-      return;
-    }
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _taskListFilter = filter;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
-  Future<void> _setProjectFilter(String? projectName) async {
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _projectFilter = projectName;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
-  Future<void> _setTagFilter(String? tagName) async {
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _tagFilter = tagName;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     if (widget.section == TaskWorkspaceSection.pomodoro) {
@@ -1427,26 +1356,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     isInbox: widget.section == TaskWorkspaceSection.inbox,
     sectionTitle: projectList ? 'Tasks' : _sectionTitle,
     tasks: _visibleTasks,
-    hasAnyTasks: projectList
-        ? _tasks.any((task) => task.projectId == _selectedProjectId)
-        : _tasks.isNotEmpty,
     selectedTaskId: _selectedTaskId,
     includeArchived: _includeArchived,
-    taskListFilter: _taskListFilter,
-    projectFilter: _projectFilter,
-    tagFilter: _tagFilter,
-    projectNames: _projectNames,
-    tagNames: _tagNames,
     recentSessions: _recentSessions,
     isLoading: _isLoading,
     loadError: _loadError,
     scrollController: _taskListScrollController,
     groupTasksByProject: !projectList,
-    showProjectFilter: !projectList,
     onArchivedVisibilityChanged: _switchArchivedVisibility,
-    onDateFilterChanged: _setDateFilter,
-    onProjectFilterChanged: _setProjectFilter,
-    onTagFilterChanged: _setTagFilter,
     onTaskSelected: _openTaskDetails,
     onQuickPlay: _quickPlayTask,
     onTaskCompletionChanged: _toggleTaskCompletion,

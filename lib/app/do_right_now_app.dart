@@ -361,18 +361,52 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
 ThemeData _buildTheme(Brightness brightness) {
   const seedColor = Color(0xFF397564);
   final isDark = brightness == Brightness.dark;
-  final colorScheme = ColorScheme.fromSeed(
+  final baseColorScheme = ColorScheme.fromSeed(
     seedColor: seedColor,
     brightness: brightness,
   );
-  final appSurface = isDark ? const Color(0xFF1B2421) : const Color(0xFFFBFAF7);
+  final appSurface = isDark ? const Color(0xFF1D2823) : const Color(0xFFFCFBF8);
+  final colorScheme = baseColorScheme.copyWith(
+    surface: isDark ? const Color(0xFF202A26) : const Color(0xFFFFFEFA),
+    surfaceContainerLowest: isDark
+        ? const Color(0xFF141B18)
+        : const Color(0xFFFFFFFF),
+    surfaceContainerLow: appSurface,
+    surfaceContainer: isDark
+        ? const Color(0xFF25302B)
+        : const Color(0xFFF5F3EE),
+    surfaceContainerHigh: isDark
+        ? const Color(0xFF2C3832)
+        : const Color(0xFFEDEBE5),
+    surfaceContainerHighest: isDark
+        ? const Color(0xFF36433D)
+        : const Color(0xFFE5E3DC),
+    outlineVariant: isDark ? const Color(0xFF46534C) : const Color(0xFFDEDDD6),
+  );
   const buttonStyle = ButtonStyle(
     mouseCursor: WidgetStateMouseCursor.clickable,
   );
+  final textTheme = ThemeData(brightness: brightness, useMaterial3: true)
+      .textTheme
+      .apply(
+        bodyColor: colorScheme.onSurface,
+        displayColor: colorScheme.onSurface,
+      );
 
   return ThemeData(
     colorScheme: colorScheme,
     useMaterial3: true,
+    textTheme: textTheme.copyWith(
+      headlineSmall: textTheme.headlineSmall?.copyWith(
+        fontWeight: FontWeight.w700,
+        height: 1.15,
+      ),
+      titleLarge: textTheme.titleLarge?.copyWith(
+        fontWeight: FontWeight.w700,
+        height: 1.2,
+      ),
+      titleMedium: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+    ),
     textButtonTheme: TextButtonThemeData(style: buttonStyle),
     outlinedButtonTheme: OutlinedButtonThemeData(style: buttonStyle),
     elevatedButtonTheme: ElevatedButtonThemeData(style: buttonStyle),
@@ -387,23 +421,28 @@ ThemeData _buildTheme(Brightness brightness) {
       mouseCursor: WidgetStateMouseCursor.clickable,
     ),
     scaffoldBackgroundColor: isDark
-        ? const Color(0xFF141B19)
-        : const Color(0xFFF3F2ED),
+        ? const Color(0xFF141B18)
+        : const Color(0xFFF4F2ED),
     appBarTheme: AppBarTheme(
       backgroundColor: appSurface,
       foregroundColor: colorScheme.onSurface,
       elevation: 0,
       surfaceTintColor: Colors.transparent,
-      toolbarHeight: 72,
+      toolbarHeight: 76,
       titleTextStyle: TextStyle(
         color: colorScheme.onSurface,
-        fontSize: 20,
+        fontSize: 19,
         fontWeight: FontWeight.w700,
       ),
     ),
     navigationRailTheme: NavigationRailThemeData(
       backgroundColor: appSurface,
       indicatorColor: colorScheme.primaryContainer,
+      indicatorShape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+      ),
+      minWidth: 76,
+      groupAlignment: -0.75,
       selectedIconTheme: IconThemeData(color: colorScheme.onPrimaryContainer),
       unselectedIconTheme: IconThemeData(color: colorScheme.onSurfaceVariant),
       selectedLabelTextStyle: TextStyle(
@@ -417,6 +456,25 @@ ThemeData _buildTheme(Brightness brightness) {
       indicatorColor: colorScheme.primaryContainer,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: appSurface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: colorScheme.inverseSurface,
+      contentTextStyle: TextStyle(color: colorScheme.onInverseSurface),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 450),
+      decoration: BoxDecoration(
+        color: colorScheme.inverseSurface,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      textStyle: TextStyle(color: colorScheme.onInverseSurface),
     ),
     dividerTheme: DividerThemeData(
       color: colorScheme.outlineVariant,
@@ -451,7 +509,11 @@ ThemeData _buildTheme(Brightness brightness) {
     cardTheme: CardThemeData(
       color: appSurface,
       elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
     ),
   );
 }

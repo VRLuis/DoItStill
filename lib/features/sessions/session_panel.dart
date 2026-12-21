@@ -55,10 +55,10 @@ class SessionPanel extends StatelessWidget {
         : colorScheme.primaryContainer;
 
     return Container(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
         color: timerColor,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(22),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
@@ -66,8 +66,20 @@ class SessionPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.bolt_rounded, color: colorScheme.primary),
-              const SizedBox(width: 8),
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: colorScheme.surface.withValues(alpha: 0.72),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.bolt_rounded,
+                  color: colorScheme.primary,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 10),
               Expanded(
                 child: Text(
                   'Focus session',
@@ -78,7 +90,14 @@ class SessionPanel extends StatelessWidget {
               if (activeSession != null)
                 Chip(
                   visualDensity: VisualDensity.compact,
-                  label: Text(activeSession.status.name),
+                  avatar: Icon(
+                    activeSession.status == SessionStatus.running
+                        ? Icons.circle
+                        : Icons.pause_circle_filled_rounded,
+                    size: 12,
+                    color: colorScheme.primary,
+                  ),
+                  label: Text(_sessionStatusLabel(activeSession.status)),
                 ),
             ],
           ),
@@ -94,12 +113,27 @@ class SessionPanel extends StatelessWidget {
                   ? _formatClock(elapsedSeconds)
                   : _formatClock(remainingSeconds),
               key: const Key('session-clock'),
-              style: Theme.of(context).textTheme.displaySmall?.copyWith(
+              style: Theme.of(context).textTheme.displayMedium?.copyWith(
                 color: colorScheme.onPrimaryContainer,
                 fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
+                letterSpacing: 1.2,
+                height: 1.1,
               ),
             ),
+            if (activeSession.targetSeconds != null) ...[
+              const SizedBox(height: 14),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: LinearProgressIndicator(
+                  value: (elapsedSeconds / activeSession.targetSeconds!)
+                      .clamp(0, 1)
+                      .toDouble(),
+                  minHeight: 6,
+                  backgroundColor: colorScheme.surface.withValues(alpha: 0.75),
+                  color: colorScheme.primary,
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -278,5 +312,11 @@ class SessionPanel extends StatelessWidget {
     SessionMode.longBreak => 'Long break',
     SessionMode.stopwatch => 'Stopwatch',
     SessionMode.countdown => 'Countdown',
+  };
+
+  String _sessionStatusLabel(SessionStatus status) => switch (status) {
+    SessionStatus.running => 'In progress',
+    SessionStatus.paused => 'Paused',
+    SessionStatus.completed => 'Completed',
   };
 }

@@ -2,8 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'task_repository.dart';
 
-enum ProjectWorkspaceView { list, kanban }
-
 enum _ProjectAction { delete }
 
 enum _ProjectSectionAction { rename, delete }
@@ -30,14 +28,14 @@ class ProjectWorkspacePane extends StatelessWidget {
 
   final List<ProjectRecord> projects;
   final ProjectRecord? selectedProject;
-  final ProjectWorkspaceView view;
+  final ProjectViewMode view;
   final bool isLoading;
   final String? loadError;
   final Widget listContent;
   final Widget kanbanContent;
   final ValueChanged<ProjectRecord> onProjectSelected;
   final VoidCallback onProjectBack;
-  final ValueChanged<ProjectWorkspaceView> onViewChanged;
+  final ValueChanged<ProjectViewMode> onViewChanged;
   final ValueChanged<String> onCreateProject;
   final ValueChanged<ProjectRecord> onDeleteProject;
   final VoidCallback onRetryLoad;
@@ -82,16 +80,16 @@ class ProjectWorkspacePane extends StatelessWidget {
                   ],
                 ),
               ),
-              SegmentedButton<ProjectWorkspaceView>(
+              SegmentedButton<ProjectViewMode>(
                 showSelectedIcon: false,
                 segments: const [
                   ButtonSegment(
-                    value: ProjectWorkspaceView.list,
+                    value: ProjectViewMode.list,
                     icon: Icon(Icons.view_list_outlined),
                     label: Text('List'),
                   ),
                   ButtonSegment(
-                    value: ProjectWorkspaceView.kanban,
+                    value: ProjectViewMode.kanban,
                     icon: Icon(Icons.view_kanban_outlined),
                     label: Text('Kanban'),
                   ),
@@ -104,9 +102,7 @@ class ProjectWorkspacePane extends StatelessWidget {
           ),
         ),
         Expanded(
-          child: view == ProjectWorkspaceView.list
-              ? listContent
-              : kanbanContent,
+          child: view == ProjectViewMode.list ? listContent : kanbanContent,
         ),
       ],
     );
@@ -176,12 +172,46 @@ class ProjectWorkspacePane extends StatelessWidget {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: Text(
-            'No projects yet. Create one to start organizing tasks and a board.',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(22),
+                ),
+                child: Icon(
+                  Icons.folder_open_outlined,
+                  size: 30,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'No projects yet',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 320),
+                child: Text(
+                  'Create one to bring related tasks and board sections together.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              FilledButton.icon(
+                key: const Key('projects-empty-create-button'),
+                onPressed: () => _requestProjectCreation(context),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Create a project'),
+              ),
+            ],
           ),
         ),
       );
@@ -194,28 +224,56 @@ class ProjectWorkspacePane extends StatelessWidget {
         final project = projects[index];
         return Card(
           clipBehavior: Clip.antiAlias,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
           child: ListTile(
             key: Key('project-open-${project.id}'),
-            leading: Icon(
-              Icons.folder_outlined,
-              color: Theme.of(context).colorScheme.primary,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 18,
+              vertical: 6,
+            ),
+            leading: Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.primaryContainer,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                Icons.folder_outlined,
+                color: Theme.of(context).colorScheme.onPrimaryContainer,
+              ),
             ),
             title: Text(project.name),
             subtitle: const Text('Open project workspace'),
-            trailing: PopupMenuButton<_ProjectAction>(
-              key: Key('project-actions-${project.id}'),
-              tooltip: 'Project actions',
-              onSelected: (action) {
-                switch (action) {
-                  case _ProjectAction.delete:
-                    _requestProjectDeletion(context, project);
-                }
-              },
-              itemBuilder: (context) => [
-                PopupMenuItem(
-                  key: Key('project-delete-action-${project.id}'),
-                  value: _ProjectAction.delete,
-                  child: const Text('Delete project'),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                PopupMenuButton<_ProjectAction>(
+                  key: Key('project-actions-${project.id}'),
+                  tooltip: 'Project actions',
+                  onSelected: (action) {
+                    switch (action) {
+                      case _ProjectAction.delete:
+                        _requestProjectDeletion(context, project);
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      key: Key('project-delete-action-${project.id}'),
+                      value: _ProjectAction.delete,
+                      child: const Text('Delete project'),
+                    ),
+                  ],
+                ),
+                Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 15,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ],
             ),
@@ -378,7 +436,7 @@ class ProjectKanbanBoard extends StatelessWidget {
       width: 276,
       decoration: BoxDecoration(
         color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         border: Border.all(color: colorScheme.outlineVariant),
       ),
       child: Column(
@@ -405,10 +463,22 @@ class ProjectKanbanBoard extends StatelessWidget {
                     icon: const Icon(Icons.add_rounded),
                   ),
                 const SizedBox(width: 8),
-                Text(
-                  '${sectionTasks.length}',
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: colorScheme.onSurfaceVariant),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${sectionTasks.length}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
                 if (section != null) ...[
                   const SizedBox(width: 4),

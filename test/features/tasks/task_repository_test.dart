@@ -151,6 +151,36 @@ void main() {
     },
   );
 
+  test(
+    'remembers each project workspace view after reopening the database',
+    () async {
+      final kanbanProject = await tasks.createProject(name: 'Board project');
+      final listProject = await tasks.createProject(name: 'List project');
+      await tasks.updateProjectView(
+        kanbanProject.id,
+        viewMode: ProjectViewMode.kanban,
+      );
+
+      await database.close();
+      database = await localDatabase.open();
+      tasks = TaskRepository(localDatabase: localDatabase, database: database);
+
+      final reopenedProjects = await tasks.getProjects();
+      expect(
+        reopenedProjects
+            .singleWhere((project) => project.id == kanbanProject.id)
+            .viewMode,
+        ProjectViewMode.kanban,
+      );
+      expect(
+        reopenedProjects
+            .singleWhere((project) => project.id == listProject.id)
+            .viewMode,
+        ProjectViewMode.list,
+      );
+    },
+  );
+
   test('renames and deletes sections after reassigning their tasks', () async {
     final project = await tasks.createProject(name: 'Section management');
     final sections = await tasks.getProjectSections(project.id);

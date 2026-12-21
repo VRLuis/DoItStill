@@ -18,6 +18,7 @@
 - An active session is reconstructed using persisted timestamps, not only the interface's transient state.
 - A schema upgrade preserves existing data or clearly reports if it cannot.
 - The version 8 migration preserves task, note, tag, project, and session data while adding project board sections and task-to-section assignments.
+- Each project's selected List or Kanban view is stored with that project and survives application restarts.
 - Read/write failures are handled without silently overwriting data; the user is informed and recoverable information is preserved.
 - The data location is appropriate for the user and operating system, and does not require administrator permissions for normal use.
 
@@ -27,6 +28,7 @@
 - Use a versioned schema and numbered, transactional migrations. Create a protective backup before each migration.
 - Version 7 adds `None` as a task priority and allows sessions without an associated task; existing session snapshots remain intact.
 - Version 8 adds project-specific board sections and task section links; existing project tasks are placed in their project's default **To do** section, and new projects receive **To do**, **In progress**, and **Done** sections.
+- Version 9 adds a per-project List/Kanban preference, defaulting existing projects to List.
 - Offer user-triggered, restorable local database backups and explicit JSON export/import. External synchronization is out of MVP scope.
 - On corruption, preserve the damaged database, explain the problem, and offer restoration from a known-good backup or export of recoverable data. Never silently overwrite it.
 - Store normal application data in the operating system's application-data location, not beside the executable and without administrator permissions.

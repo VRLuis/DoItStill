@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../sessions/session_repository.dart';
 import 'task_repository.dart';
 
-enum TaskListFilter { all, today, upcoming, highPriority }
-
 enum _TaskCardAction { delete }
 
 class TaskListPane extends StatelessWidget {
@@ -12,22 +10,13 @@ class TaskListPane extends StatelessWidget {
     required this.isInbox,
     required this.sectionTitle,
     required this.tasks,
-    required this.hasAnyTasks,
     required this.selectedTaskId,
     required this.includeArchived,
-    required this.taskListFilter,
-    required this.projectFilter,
-    required this.tagFilter,
-    required this.projectNames,
-    required this.tagNames,
     required this.recentSessions,
     required this.isLoading,
     required this.loadError,
     required this.scrollController,
     required this.onArchivedVisibilityChanged,
-    required this.onDateFilterChanged,
-    required this.onProjectFilterChanged,
-    required this.onTagFilterChanged,
     required this.onTaskSelected,
     required this.onQuickPlay,
     required this.onTaskCompletionChanged,
@@ -35,31 +24,20 @@ class TaskListPane extends StatelessWidget {
     required this.onCreateTask,
     required this.onRetryLoad,
     this.groupTasksByProject = true,
-    this.showProjectFilter = true,
     super.key,
   });
 
   final bool isInbox;
   final String sectionTitle;
   final List<TaskRecord> tasks;
-  final bool hasAnyTasks;
   final int? selectedTaskId;
   final bool includeArchived;
-  final TaskListFilter taskListFilter;
-  final String? projectFilter;
-  final String? tagFilter;
-  final List<String> projectNames;
-  final List<String> tagNames;
   final List<SessionRecord> recentSessions;
   final bool isLoading;
   final String? loadError;
   final ScrollController scrollController;
   final bool groupTasksByProject;
-  final bool showProjectFilter;
   final ValueChanged<bool> onArchivedVisibilityChanged;
-  final ValueChanged<TaskListFilter?> onDateFilterChanged;
-  final ValueChanged<String?> onProjectFilterChanged;
-  final ValueChanged<String?> onTagFilterChanged;
   final ValueChanged<TaskRecord> onTaskSelected;
   final ValueChanged<TaskRecord> onQuickPlay;
   final void Function(TaskRecord, bool) onTaskCompletionChanged;
@@ -82,109 +60,72 @@ class TaskListPane extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 20, 12, 14),
+          padding: const EdgeInsets.fromLTRB(24, 24, 20, 18),
           child: Row(
             children: [
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Icon(
+                  _sectionIcon,
+                  color: colorScheme.onPrimaryContainer,
+                  size: 21,
+                ),
+              ),
+              const SizedBox(width: 14),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      sectionTitle,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${tasks.length} in view',
-                      style: Theme.of(context).textTheme.labelMedium
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
+                child: Text(
+                  sectionTitle,
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
+              if (!isLoading)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainer,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    '${tasks.length} ${tasks.length == 1 ? 'task' : 'tasks'}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
-        SwitchListTile(
-          dense: true,
-          title: const Text('Include archived'),
-          value: includeArchived,
-          onChanged: onArchivedVisibilityChanged,
-        ),
-        if (hasAnyTasks)
-          ExpansionTile(
-            title: const Text('Filters'),
-            children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  children: [
-                    DropdownButton<TaskListFilter>(
-                      key: const Key('task-date-filter'),
-                      isExpanded: true,
-                      value: taskListFilter,
-                      items: const [
-                        DropdownMenuItem(
-                          value: TaskListFilter.all,
-                          child: Text('All tasks'),
-                        ),
-                        DropdownMenuItem(
-                          value: TaskListFilter.today,
-                          child: Text('Due today'),
-                        ),
-                        DropdownMenuItem(
-                          value: TaskListFilter.upcoming,
-                          child: Text('Upcoming'),
-                        ),
-                        DropdownMenuItem(
-                          value: TaskListFilter.highPriority,
-                          child: Text('High priority'),
-                        ),
-                      ],
-                      onChanged: onDateFilterChanged,
-                    ),
-                    if (showProjectFilter)
-                      DropdownButton<String?>(
-                        key: const Key('task-project-filter'),
-                        isExpanded: true,
-                        value: projectFilter,
-                        items: [
-                          const DropdownMenuItem<String?>(
-                            value: null,
-                            child: Text('All projects'),
-                          ),
-                          for (final projectName in projectNames)
-                            DropdownMenuItem<String?>(
-                              value: projectName,
-                              child: Text(projectName),
-                            ),
-                        ],
-                        onChanged: onProjectFilterChanged,
-                      ),
-                    DropdownButton<String?>(
-                      key: const Key('task-tag-filter'),
-                      isExpanded: true,
-                      value: tagFilter,
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text('All tags'),
-                        ),
-                        for (final tagName in tagNames)
-                          DropdownMenuItem<String?>(
-                            value: tagName,
-                            child: Text(tagName),
-                          ),
-                      ],
-                      onChanged: onTagFilterChanged,
-                    ),
-                  ],
-                ),
-              ),
-            ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: SwitchListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+            secondary: Icon(
+              Icons.archive_outlined,
+              color: colorScheme.onSurfaceVariant,
+              size: 19,
+            ),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
+            tileColor: colorScheme.surfaceContainerLow,
+            title: const Text('Include archived'),
+            value: includeArchived,
+            onChanged: onArchivedVisibilityChanged,
           ),
-        if (isLoading && !hasAnyTasks)
+        ),
+        if (isLoading && tasks.isEmpty)
           const Expanded(child: Center(child: CircularProgressIndicator()))
         else if (loadError != null)
           Expanded(
@@ -278,6 +219,13 @@ class TaskListPane extends StatelessWidget {
     );
   }
 
+  IconData get _sectionIcon => switch (sectionTitle.toLowerCase()) {
+    'today' => Icons.wb_sunny_outlined,
+    'high priority' => Icons.flag_outlined,
+    'upcoming' => Icons.event_outlined,
+    _ => Icons.inbox_outlined,
+  };
+
   List<_TaskListEntry> _buildTaskEntries() {
     final entries = <_TaskListEntry>[];
     final activeTasks = tasks.where((task) => !task.isCompleted).toList();
@@ -329,16 +277,44 @@ class TaskListPane extends StatelessWidget {
   }
 
   Widget _buildEmptyState(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final isEmptyInbox = isInbox;
     final message = isEmptyInbox
         ? 'No inbox tasks yet. Add one below or use the + button.'
-        : hasAnyTasks
-        ? 'No tasks match these filters.'
         : 'No tasks yet. Add one below or use the + button.';
 
     return Padding(
-      padding: const EdgeInsets.all(20),
-      child: Center(child: Text(message, textAlign: TextAlign.center)),
+      padding: const EdgeInsets.all(24),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 340),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 58,
+                height: 58,
+                decoration: BoxDecoration(
+                  color: colorScheme.primaryContainer,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Icon(
+                  isEmptyInbox ? Icons.inbox_outlined : Icons.checklist_rounded,
+                  color: colorScheme.onPrimaryContainer,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

@@ -1441,7 +1441,7 @@ void main() {
     expect(find.byKey(const Key('task-reminder-button')), findsOneWidget);
   });
 
-  testWidgets('filters tasks by today, upcoming, project, and tag', (
+  testWidgets('shows section tasks without optional task-list filters', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
@@ -1486,6 +1486,17 @@ void main() {
           projectName: 'Project A',
           tags: const ['Design'],
         ),
+        TaskRecord(
+          id: 4,
+          title: 'Low priority task',
+          statusId: 1,
+          statusName: 'To do',
+          priority: TaskPriority.low,
+          note: '',
+          isArchived: false,
+          projectName: 'Project C',
+          tags: const ['Personal'],
+        ),
       ]);
     await tester.pumpWidget(
       MaterialApp(
@@ -1499,52 +1510,70 @@ void main() {
       ),
     );
     await _pumpUntil(tester, find.text('Due upcoming'));
-    await tester.tap(find.text('Filters'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('task-date-filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Due today').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Due today'), findsWidgets);
-    expect(find.text('Due upcoming'), findsNothing);
-    expect(find.text('Overdue task'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('task-date-filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('High priority').last);
-    await tester.pumpAndSettle();
+    expect(find.text('Filters'), findsNothing);
+    expect(find.byKey(const Key('task-date-filter')), findsNothing);
+    expect(find.byKey(const Key('task-project-filter')), findsNothing);
+    expect(find.byKey(const Key('task-tag-filter')), findsNothing);
     expect(find.text('Due today'), findsOneWidget);
-    expect(find.text('Overdue task'), findsOneWidget);
     expect(find.text('Due upcoming'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('task-date-filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Upcoming').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Due upcoming'), findsOneWidget);
-    expect(find.text('Due today'), findsNothing);
-    expect(find.text('Overdue task'), findsNothing);
-
-    await tester.tap(find.byKey(const Key('task-date-filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('All tasks').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('task-project-filter')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Project A').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Due today'), findsOneWidget);
     expect(find.text('Overdue task'), findsOneWidget);
-    expect(find.text('Due upcoming'), findsNothing);
+    expect(find.text('Low priority task'), findsNothing);
+  });
 
-    await tester.tap(find.byKey(const Key('task-tag-filter')));
+  testWidgets('remembers the selected view independently for each project', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final kanbanProject = await taskRepository.createProject(name: 'Kanban');
+    final listProject = await taskRepository.createProject(name: 'List');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            section: TaskWorkspaceSection.projects,
+          ),
+        ),
+      ),
+    );
+
+    final kanbanProjectTile = find.byKey(
+      Key('project-open-${kanbanProject.id}'),
+    );
+    await _pumpUntil(tester, kanbanProjectTile);
+    await tester.tap(kanbanProjectTile);
+    await _pumpUntil(tester, find.text('Project workspace'));
+    final viewSelector = find.byType(SegmentedButton<ProjectViewMode>);
+    Set<ProjectViewMode> selectedView() =>
+        tester.widget<SegmentedButton<ProjectViewMode>>(viewSelector).selected;
+
+    expect(selectedView(), {ProjectViewMode.list});
+    await tester.tap(
+      find.descendant(of: viewSelector, matching: find.text('Kanban')),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Design').last);
-    await tester.pumpAndSettle();
-    expect(find.text('Due today'), findsOneWidget);
-    expect(find.text('Overdue task'), findsOneWidget);
-    expect(find.text('Due upcoming'), findsNothing);
+    expect(selectedView(), {ProjectViewMode.kanban});
+
+    await tester.tap(find.byKey(const Key('projects-back-button')));
+    await _pumpUntil(tester, find.byKey(Key('project-open-${listProject.id}')));
+    await tester.tap(find.byKey(Key('project-open-${listProject.id}')));
+    await _pumpUntil(tester, find.text('Project workspace'));
+    expect(selectedView(), {ProjectViewMode.list});
+
+    await tester.tap(find.byKey(const Key('projects-back-button')));
+    await _pumpUntil(tester, kanbanProjectTile);
+    await tester.tap(kanbanProjectTile);
+    await _pumpUntil(tester, find.text('Project workspace'));
+    expect(selectedView(), {ProjectViewMode.kanban});
+    expect(
+      taskRepository.projects
+          .singleWhere((project) => project.id == kanbanProject.id)
+          .viewMode,
+      ProjectViewMode.kanban,
+    );
   });
 
   testWidgets('Inbox empty state offers inline task creation', (tester) async {
@@ -2133,6 +2162,24 @@ class _MemoryTaskStore implements TaskStore {
   @override
   Future<ProjectRecord> createProject({required String name}) async =>
       _projectForName(name.trim(), createIfMissing: true);
+
+  @override
+  Future<void> updateProjectView(
+    int projectId, {
+    required ProjectViewMode viewMode,
+  }) async {
+    _throwWriteError();
+    final index = projects.indexWhere((project) => project.id == projectId);
+    if (index < 0) {
+      throw StateError('The selected project no longer exists.');
+    }
+    final project = projects[index];
+    projects[index] = ProjectRecord(
+      id: project.id,
+      name: project.name,
+      viewMode: viewMode,
+    );
+  }
 
   @override
   Future<void> deleteProject(int projectId) async {
