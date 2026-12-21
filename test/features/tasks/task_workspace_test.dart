@@ -61,14 +61,20 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore();
-    await taskRepository.createTask(title: 'Centered task');
+    final task = await taskRepository.createTask(title: 'Centered task');
+    final sessionCoordinator = _coordinator(_MemorySessionStore());
+    await sessionCoordinator.startSession(
+      taskId: task.id,
+      taskTitle: task.title,
+      mode: SessionMode.stopwatch,
+    );
 
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TaskWorkspace(
             taskRepository: taskRepository,
-            sessionCoordinator: _coordinator(_MemorySessionStore()),
+            sessionCoordinator: sessionCoordinator,
           ),
         ),
       ),
@@ -84,6 +90,12 @@ void main() {
 
     expect(find.byKey(const Key('task-title-field')), findsOneWidget);
     expect(find.byKey(const Key('task-details-dialog')), findsOneWidget);
+    expect(find.text('Focus session'), findsNothing);
+    expect(find.text('Start session'), findsNothing);
+    expect(find.byKey(const Key('session-clock')), findsNothing);
+    await tester.binding.setSurfaceSize(const Size(360, 800));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     await tester.tap(find.byKey(const Key('task-details-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('task-details-dialog')), findsNothing);
@@ -174,21 +186,19 @@ void main() {
     expect(createdTask.projectSectionId, firstSection.id);
   });
 
-  testWidgets('task, note, and session actions are usable from the workspace', (
+  testWidgets('task and note actions are usable from the workspace', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final taskRepository = _MemoryTaskStore();
     final task = await taskRepository.createTask(title: 'Prepare release');
-    final sessionRepository = _MemorySessionStore();
-
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: TaskWorkspace(
             taskRepository: taskRepository,
-            sessionCoordinator: _coordinator(sessionRepository),
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
           ),
         ),
       ),
@@ -196,13 +206,15 @@ void main() {
     await _pumpUntil(tester, find.text('Prepare release'));
     await tester.tap(find.text('Prepare release').first);
     await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+    expect(find.byKey(const Key('task-title-field')), findsOneWidget);
+    expect(find.text('Focus session'), findsNothing);
+    expect(find.text('Start session'), findsNothing);
     await tester.scrollUntilVisible(
       find.byKey(const Key('task-note-field')),
       100,
       scrollable: _taskDetailsScrollable(),
     );
 
-    expect(find.byKey(const Key('task-title-field')), findsOneWidget);
     expect(find.text('Prepare release'), findsWidgets);
 
     const noteMarkdown =
@@ -225,42 +237,11 @@ void main() {
     expect((await taskRepository.getTask(task.id))?.note, noteMarkdown);
 
     await tester.scrollUntilVisible(
-      find.text('Start session'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start session'));
-    await _pumpUntil(tester, find.text('Pause'));
-    await tester.ensureVisible(find.text('Pause'));
-    await tester.pumpAndSettle();
-    expect(find.text('Pause'), findsOneWidget);
-    expect(sessionRepository.activeSession?.taskId, task.id);
-
-    await tester.tap(find.text('Pause'));
-    await _pumpUntil(tester, find.text('Resume'));
-    await tester.ensureVisible(find.text('Resume'));
-    await tester.pumpAndSettle();
-    expect(find.text('Resume'), findsOneWidget);
-    await _pumpUntil(tester, find.text('Finish and record'));
-    await tester.ensureVisible(find.text('Finish and record'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Finish and record'));
-    await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
       find.text('Session history'),
       100,
       scrollable: _taskDetailsScrollable(),
     );
-    await tester.scrollUntilVisible(
-      find.text('stopwatch · completed'),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
-    expect(
-      sessionRepository.getSessions(task.id).single.status,
-      SessionStatus.completed,
-    );
+    expect(find.text('Session history'), findsOneWidget);
   });
 
   testWidgets('creates a project board and assigns tasks to its section', (
@@ -1020,18 +1001,24 @@ void main() {
                 sessionRepository,
                 settingsStore: settingsStore,
               ),
+              section: TaskWorkspaceSection.pomodoro,
             ),
           ),
         ),
       );
+      final taskSelector = find.byKey(const Key('pomodoro-task-selector'));
+      await _pumpUntil(tester, taskSelector);
+      await tester.pumpAndSettle();
+      await tester.tap(taskSelector);
+      await tester.pumpAndSettle();
       await _pumpUntil(tester, find.text('Focus task'));
-      await tester.tap(find.text('Focus task').first);
-      await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+      await tester.tap(find.text('Focus task').last);
+      await tester.pumpAndSettle();
 
       await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-settings-expansion')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('pomodoro-settings-expansion')));
@@ -1039,7 +1026,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-work-minutes')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-work-minutes')),
@@ -1048,7 +1035,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-short-break-minutes')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-short-break-minutes')),
@@ -1057,7 +1044,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-long-break-minutes')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-long-break-minutes')),
@@ -1066,7 +1053,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('pomodoro-long-break-interval')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.enterText(
         find.byKey(const Key('pomodoro-long-break-interval')),
@@ -1075,7 +1062,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('save-pomodoro-settings')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.tap(find.byKey(const Key('save-pomodoro-settings')));
       await tester.pumpAndSettle();
@@ -1087,7 +1074,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.byKey(const Key('session-mode-dropdown')),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.tap(find.byKey(const Key('session-mode-dropdown')));
       await tester.pumpAndSettle();
@@ -1096,7 +1083,7 @@ void main() {
       await tester.scrollUntilVisible(
         find.text('Start session'),
         100,
-        scrollable: _taskSessionScrollable(),
+        scrollable: _pomodoroScrollable(),
       );
       await tester.tap(find.text('Start session'));
       await _pumpUntil(tester, find.text('Pause'));
@@ -1126,130 +1113,123 @@ void main() {
     },
   );
 
-  testWidgets('confirms task switching and requires explicit session discard', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(1280, 1800));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    TaskRecord task(int id, String title) => TaskRecord(
-      id: id,
-      title: title,
-      statusId: 1,
-      statusName: 'To do',
-      priority: TaskPriority.medium,
-      note: '',
-      isArchived: false,
-    );
-    final taskRepository = _MemoryTaskStore()
-      ..tasks.addAll([task(1, 'First task'), task(2, 'Second task')]);
-    final sessionRepository = _MemorySessionStore();
+  testWidgets(
+    'confirms Pomodoro task switching and requires explicit session discard',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      TaskRecord task(int id, String title) => TaskRecord(
+        id: id,
+        title: title,
+        statusId: 1,
+        statusName: 'To do',
+        priority: TaskPriority.medium,
+        note: '',
+        isArchived: false,
+      );
+      final taskRepository = _MemoryTaskStore()
+        ..tasks.addAll([task(1, 'First task'), task(2, 'Second task')]);
+      final sessionRepository = _MemorySessionStore();
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TaskWorkspace(
-            taskRepository: taskRepository,
-            sessionCoordinator: _coordinator(sessionRepository),
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(sessionRepository),
+              section: TaskWorkspaceSection.pomodoro,
+            ),
           ),
         ),
-      ),
-    );
-    await _pumpUntil(tester, find.text('First task'));
-    await tester.tap(find.text('First task').first);
-    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
-    await tester.scrollUntilVisible(
-      find.text('Start session'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    await tester.tap(find.text('Start session'));
-    await _pumpUntil(tester, find.text('Pause'));
-    await tester.tap(find.text('Pause'));
-    await _pumpUntil(tester, find.text('Resume'));
+      );
+      final taskSelector = find.byKey(const Key('pomodoro-task-selector'));
+      await _pumpUntil(tester, taskSelector);
+      await tester.pumpAndSettle();
+      await tester.tap(taskSelector);
+      await tester.pumpAndSettle();
+      await _pumpUntil(tester, find.text('First task'));
+      await tester.tap(find.text('First task').last);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Start session'),
+        100,
+        scrollable: _pomodoroScrollable(),
+      );
+      await tester.tap(find.text('Start session'));
+      await _pumpUntil(tester, find.text('Pause'));
+      await tester.tap(find.text('Pause'));
+      await _pumpUntil(tester, find.text('Resume'));
 
-    await tester.tap(find.byKey(const Key('task-details-close')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Second task').first);
-    final titleField = find.byKey(const Key('task-title-field'));
-    await _pumpUntil(tester, titleField);
-    for (var frame = 0; frame < 100; frame++) {
-      if (tester.widget<TextField>(titleField).controller?.text ==
-          'Second task') {
-        break;
-      }
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-    expect(
-      tester.widget<TextField>(titleField).controller?.text,
-      'Second task',
-    );
-    await tester.pump();
-    await tester.pump();
-    expect(sessionRepository.activeSession?.status, SessionStatus.paused);
-    expect(sessionRepository.activeSession?.taskId, 1);
-    await tester.scrollUntilVisible(
-      find.text('Start for this task'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    expect(
-      find.text('Start for this task'),
-      findsOneWidget,
-      reason: tester
-          .widgetList<Text>(find.byType(Text))
-          .map((text) => text.data)
-          .join(' | '),
-    );
-    await tester.tap(find.text('Start for this task'));
-    await tester.pumpAndSettle();
-    expect(find.text('Start a session for another task?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
-    expect(sessionRepository.getSessions(1), hasLength(1));
-    expect(
-      sessionRepository.getSessions(1).single.status,
-      SessionStatus.paused,
-    );
-    expect(sessionRepository.getSessions(2), isEmpty);
+      await tester.tap(taskSelector);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Second task').last);
+      await tester.pumpAndSettle();
+      expect(sessionRepository.activeSession?.status, SessionStatus.paused);
+      expect(sessionRepository.activeSession?.taskId, 1);
+      await tester.scrollUntilVisible(
+        find.text('Start for this task'),
+        100,
+        scrollable: _pomodoroScrollable(),
+      );
+      expect(
+        find.text('Start for this task'),
+        findsOneWidget,
+        reason: tester
+            .widgetList<Text>(find.byType(Text))
+            .map((text) => text.data)
+            .join(' | '),
+      );
+      await tester.tap(find.text('Start for this task'));
+      await tester.pumpAndSettle();
+      expect(find.text('Start a session for another task?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(sessionRepository.getSessions(1), hasLength(1));
+      expect(
+        sessionRepository.getSessions(1).single.status,
+        SessionStatus.paused,
+      );
+      expect(sessionRepository.getSessions(2), isEmpty);
 
-    await tester.scrollUntilVisible(
-      find.text('Start for this task'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    await tester.tap(find.text('Start for this task'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start session').last);
-    await _pumpUntil(tester, find.text('Pause'));
-    expect(sessionRepository.getSessions(2), hasLength(1));
+      await tester.scrollUntilVisible(
+        find.text('Start for this task'),
+        100,
+        scrollable: _pomodoroScrollable(),
+      );
+      await tester.tap(find.text('Start for this task'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start session').last);
+      await _pumpUntil(tester, find.text('Pause'));
+      expect(sessionRepository.getSessions(2), hasLength(1));
 
-    await tester.scrollUntilVisible(
-      find.text('Discard'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    await tester.tap(find.text('Discard'));
-    await tester.pumpAndSettle();
-    expect(find.text('Discard this session?'), findsOneWidget);
-    await tester.tap(find.text('Keep session'));
-    await tester.pumpAndSettle();
-    expect(sessionRepository.getSessions(2), hasLength(1));
+      await tester.scrollUntilVisible(
+        find.text('Discard'),
+        100,
+        scrollable: _pomodoroScrollable(),
+      );
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('Discard this session?'), findsOneWidget);
+      await tester.tap(find.text('Keep session'));
+      await tester.pumpAndSettle();
+      expect(sessionRepository.getSessions(2), hasLength(1));
 
-    await tester.scrollUntilVisible(
-      find.text('Discard'),
-      100,
-      scrollable: _taskSessionScrollable(),
-    );
-    await tester.tap(find.text('Discard'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Discard').last);
-    await _pumpUntil(tester, find.text('Resume'));
-    expect(sessionRepository.getSessions(2), isEmpty);
-    expect(
-      sessionRepository.getSessions(1).single.status,
-      SessionStatus.paused,
-    );
-  });
+      await tester.scrollUntilVisible(
+        find.text('Discard'),
+        100,
+        scrollable: _pomodoroScrollable(),
+      );
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Discard').last);
+      await _pumpUntil(tester, find.text('Resume'));
+      expect(sessionRepository.getSessions(2), isEmpty);
+      expect(
+        sessionRepository.getSessions(1).single.status,
+        SessionStatus.paused,
+      );
+    },
+  );
 
   testWidgets('task details open in a compact popup and save notes', (
     tester,
@@ -2280,12 +2260,7 @@ Finder _taskDetailsScrollable() => find
     )
     .first;
 
-Finder _taskSessionScrollable() => find
-    .descendant(
-      of: find.byKey(const Key('task-session-controls-scroll')),
-      matching: find.byType(Scrollable),
-    )
-    .first;
+Finder _pomodoroScrollable() => find.byType(Scrollable).first;
 
 class _MemoryTaskStore implements TaskStore {
   _MemoryTaskStore({this.failReads = false, this.failWrites = false});

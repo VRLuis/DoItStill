@@ -53,6 +53,36 @@ class SessionPanel extends StatelessWidget {
     final timerColor = activeSession == null
         ? colorScheme.surfaceContainerLow
         : colorScheme.secondaryContainer;
+    final sessionActions = activeSession == null
+        ? _buildIdleSessionActions(context)
+        : _buildActiveSessionActions(activeSession);
+    final sessionIcon = Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: colorScheme.surface.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Icon(Icons.bolt_rounded, color: colorScheme.secondary, size: 19),
+    );
+    final sessionTitle = Text(
+      'Focus session',
+      style: Theme.of(context).textTheme.titleMedium
+          ?.copyWith(fontWeight: FontWeight.w700),
+    );
+    final sessionStatus = activeSession == null
+        ? null
+        : Chip(
+            visualDensity: VisualDensity.compact,
+            avatar: Icon(
+              activeSession.status == SessionStatus.running
+                  ? Icons.circle
+                  : Icons.pause_circle_filled_rounded,
+              size: 12,
+              color: colorScheme.secondary,
+            ),
+            label: Text(_sessionStatusLabel(activeSession.status)),
+          );
 
     return Container(
       padding: const EdgeInsets.all(20),
@@ -66,39 +96,10 @@ class SessionPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: colorScheme.surface.withValues(alpha: 0.72),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.bolt_rounded,
-                  color: colorScheme.secondary,
-                  size: 19,
-                ),
-              ),
+              sessionIcon,
               const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Focus session',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (activeSession != null)
-                Chip(
-                  visualDensity: VisualDensity.compact,
-                  avatar: Icon(
-                    activeSession.status == SessionStatus.running
-                        ? Icons.circle
-                        : Icons.pause_circle_filled_rounded,
-                    size: 12,
-                    color: colorScheme.secondary,
-                  ),
-                  label: Text(_sessionStatusLabel(activeSession.status)),
-                ),
+              Expanded(child: sessionTitle),
+              if (activeSession != null) sessionStatus!,
             ],
           ),
           if (activeSession != null) ...[
@@ -135,43 +136,6 @@ class SessionPanel extends StatelessWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (activeSession.status == SessionStatus.running)
-                  OutlinedButton.icon(
-                    onPressed: () => onPause(activeSession.id),
-                    icon: const Icon(Icons.pause_rounded),
-                    label: const Text('Pause'),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: () => onResume(activeSession.id),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('Resume'),
-                  ),
-                if (activeSession.status == SessionStatus.paused &&
-                    activeSession.taskId != selectedTaskId)
-                  FilledButton.tonal(
-                    onPressed: onStart,
-                    child: Text(
-                      selectedTaskId == null
-                          ? 'Start without a task'
-                          : 'Start for this task',
-                    ),
-                  ),
-                FilledButton.tonal(
-                  onPressed: () => onFinish(activeSession.id),
-                  child: const Text('Finish and record'),
-                ),
-                TextButton(
-                  onPressed: () => onDiscard(activeSession),
-                  child: const Text('Discard'),
-                ),
-              ],
-            ),
           ] else ...[
             const SizedBox(height: 6),
             Text(
@@ -183,63 +147,107 @@ class SessionPanel extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium
                   ?.copyWith(color: colorScheme.onSurfaceVariant),
             ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 16,
-              runSpacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                DropdownButton<SessionMode>(
-                  key: const Key('session-mode-dropdown'),
-                  value: selectedSessionMode,
-                  items: [
-                    for (final mode
-                        in pomodoroOnly
-                            ? const [
-                                SessionMode.pomodoroWork,
-                                SessionMode.shortBreak,
-                                SessionMode.longBreak,
-                              ]
-                            : SessionMode.values)
-                      DropdownMenuItem(
-                        value: mode,
-                        child: Text(_sessionModeLabel(mode)),
-                      ),
-                  ],
-                  onChanged: (mode) {
-                    if (mode != null) {
-                      onSessionModeChanged(mode);
-                    }
-                  },
-                ),
-                if (selectedSessionMode == SessionMode.countdown)
-                  SizedBox(
-                    width: 160,
-                    child: TextField(
-                      controller: countdownSecondsController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Duration (seconds)',
-                      ),
-                    ),
-                  ),
-                FilledButton.icon(
-                  onPressed: onStart,
-                  icon: const Icon(Icons.play_arrow_rounded),
-                  label: const Text('Start session'),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Material(
-              color: colorScheme.surfaceContainerLow,
-              child: _buildPomodoroSettings(),
-            ),
           ],
+          const SizedBox(height: 12),
+          sessionActions,
         ],
       ),
     );
   }
+
+  Widget _buildActiveSessionActions(SessionRecord activeSession) => Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      if (activeSession.status == SessionStatus.running)
+        OutlinedButton.icon(
+          onPressed: () => onPause(activeSession.id),
+          icon: const Icon(Icons.pause_rounded),
+          label: const Text('Pause'),
+        )
+      else
+        OutlinedButton.icon(
+          onPressed: () => onResume(activeSession.id),
+          icon: const Icon(Icons.play_arrow_rounded),
+          label: const Text('Resume'),
+        ),
+      if (activeSession.status == SessionStatus.paused &&
+          activeSession.taskId != selectedTaskId)
+        FilledButton.tonal(
+          onPressed: onStart,
+          child: Text(
+            selectedTaskId == null
+                ? 'Start without a task'
+                : 'Start for this task',
+          ),
+        ),
+      FilledButton.tonal(
+        onPressed: () => onFinish(activeSession.id),
+        child: const Text('Finish and record'),
+      ),
+      TextButton(
+        onPressed: () => onDiscard(activeSession),
+        child: const Text('Discard'),
+      ),
+    ],
+  );
+
+  Widget _buildIdleSessionActions(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Wrap(
+        spacing: 16,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          DropdownButton<SessionMode>(
+            key: const Key('session-mode-dropdown'),
+            value: selectedSessionMode,
+            items: [
+              for (final mode
+                  in pomodoroOnly
+                      ? const [
+                          SessionMode.pomodoroWork,
+                          SessionMode.shortBreak,
+                          SessionMode.longBreak,
+                        ]
+                      : SessionMode.values)
+                DropdownMenuItem(
+                  value: mode,
+                  child: Text(_sessionModeLabel(mode)),
+                ),
+            ],
+            onChanged: (mode) {
+              if (mode != null) {
+                onSessionModeChanged(mode);
+              }
+            },
+          ),
+          if (selectedSessionMode == SessionMode.countdown)
+            SizedBox(
+              width: 160,
+              child: TextField(
+                controller: countdownSecondsController,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(
+                  labelText: 'Duration (seconds)',
+                ),
+              ),
+            ),
+          FilledButton.icon(
+            onPressed: onStart,
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Start session'),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Material(
+        color: Theme.of(context).colorScheme.surfaceContainerLow,
+        child: _buildPomodoroSettings(),
+      ),
+    ],
+  );
 
   Widget _buildPomodoroSettings() => ExpansionTile(
     key: const Key('pomodoro-settings-expansion'),

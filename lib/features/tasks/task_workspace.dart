@@ -1037,10 +1037,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             final dialogHeight = (screenSize.height - 48)
                 .clamp(280.0, 880.0)
                 .toDouble();
-            final sessionPanelHeight = (screenSize.height * 0.34)
-                .clamp(180.0, 300.0)
-                .toDouble();
-            final selectedTask = _selectedTask;
             return Dialog(
               key: const Key('task-details-dialog'),
               insetPadding: const EdgeInsets.all(24),
@@ -1069,20 +1065,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                         ],
                       ),
                     ),
-                    if (selectedTask != null)
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: sessionPanelHeight,
-                        ),
-                        child: SingleChildScrollView(
-                          key: const Key('task-session-controls-scroll'),
-                          padding: const EdgeInsets.symmetric(horizontal: 20),
-                          child: _buildSessionControls(
-                            selectedTask,
-                            onDialogChanged: refreshDialog,
-                          ),
-                        ),
-                      ),
                     Expanded(
                       child: _buildTaskDetails(
                         dialogContext: dialogContext,
