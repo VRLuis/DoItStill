@@ -9,12 +9,13 @@ than scaffolding empty packages for every feature specification.
 - **App shell and navigation** compose the application, select the active
   section, and apply the system theme. They do not own task, note, timer, or
   persistence rules.
-- **Tasks and notes** own task lifecycle, metadata, filtering, and the
-  task-to-note association. The rest of the app uses task-facing queries and
-  commands; it does not depend on task UI or storage details.
+- **Tasks and notes** own task lifecycle, metadata, filtering, projects, project
+  board sections, and the task-to-note association. The rest of the app uses
+  task-facing queries and commands; it does not depend on task UI or storage
+  details.
 - **Timer and sessions** own timer modes, elapsed-time accounting, and session
-  transitions. A session refers to a task by its public identifier; timer rules
-  do not call task storage or desktop plugins.
+  transitions. A session may refer to a task by its public identifier or be
+  standalone; timer rules do not call task storage or desktop plugins.
 - **Persistence** owns the database location, schema, migrations, backups, and
   recovery. Feature-owned repositories expose domain contracts and keep SQL and
   row mapping out of presentation code.
@@ -32,12 +33,14 @@ than scaffolding empty packages for every feature specification.
 ## Feature contracts
 
 - Task-facing operations list tasks for a selected filter, read and save a task
-  and its note, archive or permanently delete a task, and expose changes to the
-  interface. Permanent deletion must preserve the approved focus-history data.
+  and its note, complete, archive or permanently delete a task, and expose
+  changes to the interface. They also create projects and board sections,
+  assign tasks to a project section, and expose the project list to the UI.
+  Permanent deletion must preserve the approved focus-history data.
 - Timer-facing operations expose the current timer/session state and explicit
   start, pause, resume, finish, and discard commands. Session records use
-  timestamps and link to a task identifier; switching-task rules are enforced
-  by the timer/application boundary, not by widgets.
+  timestamps and may link to a task identifier; switching-task rules are
+  enforced by the timer/application boundary, not by widgets.
 - Repository contracts use domain values and asynchronous operations. SQLite
   access is isolated behind repositories and persistence adapters; UI code
   never depends on database rows or migration details.
@@ -57,8 +60,11 @@ stores can evolve independently.
 `DoRightNowApp` opens SQLite and provides task/session repositories and optional
 desktop adapters to the responsive shell. `TaskWorkspace` supports task
 filtering and metadata, Markdown source notes, and stopwatch/countdown/Pomodoro
-controls. Persisted session timestamps remain the source for elapsed time, and
-task deletion retains session snapshots. Schema version 6 stores theme,
+controls, including standalone Pomodoro sessions with an optional task. Task
+lists group by project and show completed tasks after active tasks. Persisted
+session timestamps remain the source for elapsed time, and task deletion
+retains session snapshots. Schema version 8 supports optional session task links,
+the no-priority value, and project-specific board sections alongside theme,
 notification, mini-player geometry/opacity, and global-shortcut preferences.
 
 `DesktopIntegrationCoordinator` owns the capability state and routes timer,

@@ -134,7 +134,7 @@ void main() {
           .open();
       addTearDown(database.close);
 
-      expect(await database.getVersion(), 6);
+      expect(await database.getVersion(), 9);
       final tables = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -143,6 +143,7 @@ void main() {
         containsAll([
           'task_statuses',
           'projects',
+          'project_sections',
           'tags',
           'tasks',
           'notes',
@@ -151,6 +152,11 @@ void main() {
           'session_settings',
           'app_settings',
         ]),
+      );
+      expect(
+        (await database.rawQuery('PRAGMA table_info(projects)'))
+            .map((column) => column['name']),
+        contains('view_mode'),
       );
       expect(await database.query('session_settings'), [
         {
@@ -195,6 +201,15 @@ void main() {
               )).single['id']
               as int;
       final projectId = await database.insert('projects', {'name': 'Planning'});
+      expect(
+        (await database.query(
+          'projects',
+          columns: ['view_mode'],
+          where: 'id = ?',
+          whereArgs: [projectId],
+        )).single['view_mode'],
+        'list',
+      );
       final tagId = await database.insert('tags', {'name': 'Important'});
       final taskId = await database.insert('tasks', {
         'title': 'Prepare release',
@@ -268,7 +283,7 @@ void main() {
 
       final upgradedDatabase = await localDatabase.open();
       try {
-        expect(await upgradedDatabase.getVersion(), 6);
+        expect(await upgradedDatabase.getVersion(), 9);
         expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
         expect(await upgradedDatabase.query('existing_data'), [
           {'value': 'keep me'},
@@ -281,7 +296,7 @@ void main() {
           .whereType<File>()
           .where((file) => file.path.contains('.backup-v'))
           .toList();
-      expect(migrationBackups, hasLength(6));
+      expect(migrationBackups, hasLength(9));
 
       final backupDatabase = await databaseFactoryFfi.openDatabase(
         migrationBackups
@@ -328,12 +343,13 @@ void main() {
       });
       await database.execute('DROP TABLE session_settings');
       await database.execute('DROP TABLE app_settings');
+      await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
       await database.execute('PRAGMA user_version = 1');
       await database.close();
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 6);
+        expect(await database.getVersion(), 9);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Existing task',
@@ -370,6 +386,114 @@ void main() {
   );
 
   test(
+    'upgrades version-six data for optional task links and zero priority',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_optional_session_migration_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      var database = await localDatabase.open();
+      final taskId = await _insertTask(database, 'Preserved task');
+      final projectId = await database.insert('projects', {
+        'name': 'Preserved project',
+      });
+      await database.update(
+        'tasks',
+        {'project_id': projectId},
+        where: 'id = ?',
+        whereArgs: [taskId],
+      );
+      final tagId = await database.insert('tags', {'name': 'Focus'});
+      await database.insert('notes', {
+        'task_id': taskId,
+        'markdown': 'Preserve this note.',
+      });
+      await database.insert('task_tags', {'task_id': taskId, 'tag_id': tagId});
+      await database.insert('sessions', {
+        'task_id': taskId,
+        'task_title': 'Preserved task',
+        'mode': 'pomodoro_work',
+        'target_seconds': 1500,
+        'status': 'completed',
+        'started_at': '2026-12-14T09:00:00Z',
+        'ended_at': '2026-12-14T09:25:00Z',
+        'elapsed_seconds': 1500,
+      });
+      await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
+      await database.execute('PRAGMA user_version = 6');
+      await database.close();
+
+      database = await localDatabase.open();
+      try {
+        expect(await database.getVersion(), 9);
+        expect(
+          (await database.query('notes')).single['markdown'],
+          'Preserve this note.',
+        );
+        expect(await database.query('task_tags'), [
+          {'task_id': taskId, 'tag_id': tagId},
+        ]);
+        expect(
+          (await database.query('sessions')).single['elapsed_seconds'],
+          1500,
+        );
+        final projectSections = await database.query(
+          'project_sections',
+          where: 'project_id = ?',
+          whereArgs: [projectId],
+          orderBy: 'sort_order',
+        );
+        expect(projectSections.map((section) => section['name']), [
+          'To do',
+          'In progress',
+          'Done',
+        ]);
+        final migratedTask = (await database.query(
+          'tasks',
+          where: 'id = ?',
+          whereArgs: [taskId],
+        )).single;
+        expect(migratedTask['project_id'], projectId);
+        expect(migratedTask['project_section_id'], projectSections.first['id']);
+        expect(
+          (await database.query(
+            'projects',
+            columns: ['view_mode'],
+          )).single['view_mode'],
+          'list',
+        );
+
+        await database.update(
+          'tasks',
+          {'priority': 'none'},
+          where: 'id = ?',
+          whereArgs: [taskId],
+        );
+        await database.insert('sessions', {
+          'task_title': 'No task',
+          'mode': 'pomodoro_work',
+          'target_seconds': 1500,
+          'status': 'running',
+          'started_at': '2026-12-14T10:00:00Z',
+          'active_since': '2026-12-14T10:00:00Z',
+        });
+        expect((await database.query('tasks')).single['priority'], 'none');
+        expect(
+          (await database.query(
+            'sessions',
+            where: 'task_id IS NULL',
+          )).single['task_title'],
+          'No task',
+        );
+      } finally {
+        await database.close();
+      }
+    },
+  );
+
+  test(
     'adds app preferences to version-two data without losing user data',
     () async {
       final temporaryDirectory = await Directory.systemTemp.createTemp(
@@ -393,12 +517,13 @@ void main() {
         'work_duration_seconds': 40 * 60,
       }, where: 'id = 1');
       await database.execute('DROP TABLE app_settings');
+      await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
       await database.execute('PRAGMA user_version = 2');
       await database.close();
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 6);
+        expect(await database.getVersion(), 9);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Version-two task',
@@ -509,12 +634,13 @@ void main() {
     ]) {
       await database.execute('ALTER TABLE app_settings DROP COLUMN $column');
     }
+    await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
     await database.execute('PRAGMA user_version = 3');
     await database.close();
 
     database = await localDatabase.open();
     try {
-      expect(await database.getVersion(), 6);
+      expect(await database.getVersion(), 9);
       expect((await database.query('app_settings')).single, {
         'id': 1,
         'theme_preference': 'dark',
@@ -559,12 +685,13 @@ void main() {
     await database.execute(
       'ALTER TABLE app_settings DROP COLUMN global_shortcut',
     );
+    await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
     await database.execute('PRAGMA user_version = 5');
     await database.close();
 
     database = await localDatabase.open();
     try {
-      expect(await database.getVersion(), 6);
+      expect(await database.getVersion(), 9);
       expect((await database.query('app_settings')).single, {
         'id': 1,
         'theme_preference': 'dark',
@@ -595,6 +722,7 @@ void main() {
       final databasePath = database.path;
       await database.execute('DROP TABLE session_settings');
       await database.execute('DROP TABLE app_settings');
+      await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
       await database.execute('PRAGMA user_version = 1');
       await database.close();
 

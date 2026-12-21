@@ -9,26 +9,42 @@
 - Create, select, edit, and delete tasks.
 - Associate a note with each task and edit it with basic Markdown formatting: checklists, bold text, and code blocks.
 - Allow assigning a priority, due date, reminder, and tags or project.
+- Allow creating projects independently of tasks, managing tasks in project-specific board sections, renaming or deleting sections, and deleting projects.
 - Interpret task-title shortcuts for due dates (`Today`, `Tomorrow`, or a future
   day and month), priority (`p1`–`p3`), and project (`#project_name`).
-- Allow organizing tasks by priority and date, and distinguishing tasks due today from upcoming tasks.
+- Organize tasks through dedicated Today, Inbox, High Priority, and project views.
+- Allow completing or reopening a task from its list row without opening its details.
+- Provide a task-card actions menu for quick permanent deletion, with confirmation.
+- Provide an inline task-creation action after the task list in each task section.
 
 ## Acceptance Criteria
 
 - A task can be created, modified, selected, and deleted from the interface.
+- A task can be permanently deleted from its task-card actions menu after confirmation.
+- Creating a task from Today defaults its due date to today; workspace sections continue to show their matching tasks without additional task-list filters.
 - Selecting a task displays its note and metadata; when switching tasks, each note remains associated with the correct task.
+- Text-field changes to task details are saved when focus leaves the input, and title shortcuts also apply when editing an existing task.
 - The specified basic Markdown content can be entered and reopened without being lost.
-- Tasks can be viewed by priority, date, tags/project, and temporal status (today/upcoming), depending on the filters available in the interface.
-- Changes are preserved after closing and reopening the application.
+- Completing a task from the list animates its completed style, checks its checkbox, plays a completion sound, and moves it below active tasks.
+- Tasks in the list are grouped by project, with tasks that have no project kept together.
+- Projects can be created without tasks and opened in List or Kanban view; the selected view is saved independently for each project, and each project board has independent sections and creates new tasks directly in the chosen section.
+- Project sections can be renamed and deleted; deleting a populated section requires moving its tasks to another section first.
+- Deleting a project moves its tasks to Inbox while preserving their notes and focus-session history.
+- Tasks and each project's selected view are preserved after closing and reopening the application.
 - Creating a task with a recognized title shortcut applies it to metadata and
+  removes the shortcut from the saved title; ordinary title words remain.
+- Editing a task title with a recognized shortcut applies it to metadata and
   removes the shortcut from the saved title; ordinary title words remain.
 
 ## Confirmed Decisions
 
 - Start with editable **To do**, **In progress**, and **Done** states. Users may create, rename, reorder, and delete states; deleting a state requires reassigning its tasks first.
 - Archiving is reversible and retains the task, note, and sessions. Permanent deletion requires an explicit action, removes the task and note, and retains linked focus sessions under **Deleted tasks** for statistics.
-- Priorities are **High**, **Medium**, and **Low**, ordered from High to Low.
+- Priorities are **High (3)**, **Medium (2)**, **Low (1)**, and **None (0)**, ordered from High to None and shown in red, yellow, green, and grey respectively.
+- Task lists group tasks by project; completed tasks remain available after active tasks and can be reopened from the same checkbox.
 - Due dates are date-only values in the user's local calendar. One-time reminders use the user's local wall-clock time.
 - A task may have multiple tags and at most one project.
+- Each project starts with **To do**, **In progress**, and **Done** board sections. Project sections are independent from task statuses; moving a task between board sections does not change its status.
+- Existing project tasks are assigned to that project's **To do** section during the version 8 migration. Tasks created in a project section are assigned to that section immediately.
 - **Upcoming** contains tasks due after the current local calendar date; overdue tasks are not included.
 - The MVP provides Markdown source editing with live inline rendering for headings, checklists, bold text, and fenced code blocks; syntax markers remain available in the source at reduced opacity.

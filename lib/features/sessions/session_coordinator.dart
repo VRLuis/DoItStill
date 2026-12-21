@@ -68,7 +68,7 @@ class SessionCoordinator {
       _settingsStore.save(settings);
 
   Future<SessionRecord> startSession({
-    required int taskId,
+    required int? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

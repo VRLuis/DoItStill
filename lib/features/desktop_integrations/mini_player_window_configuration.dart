@@ -88,7 +88,7 @@ class MiniPlayerWindowConfiguration {
   static SessionRecord _activeSessionFromJson(Map<Object?, Object?> json) =>
       SessionRecord(
         id: json['id']! as int,
-        taskId: json['taskId']! as int,
+        taskId: json['taskId'] as int?,
         taskTitle: json['taskTitle']! as String,
         mode: SessionMode.fromDatabaseValue(json['mode']! as String),
         status: SessionStatus.values.byName(json['status']! as String),

@@ -112,6 +112,32 @@ void main() {
         isNull,
       );
     });
+
+    testWidgets('uses pointer cursors for mini-player buttons', (tester) async {
+      await tester.pumpWidget(
+        MiniPlayerWindow(
+          configuration: MiniPlayerWindowConfiguration(
+            session: _sessionSnapshot(),
+            preferences: MiniPlayerPreferences.defaults,
+            isDarkTheme: false,
+          ),
+        ),
+      );
+      final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
+
+      expect(
+        theme.iconButtonTheme.style?.mouseCursor?.resolve(
+          const <WidgetState>{},
+        ),
+        SystemMouseCursors.click,
+      );
+      expect(
+        theme.filledButtonTheme.style?.mouseCursor?.resolve(
+          const <WidgetState>{},
+        ),
+        SystemMouseCursors.click,
+      );
+    });
   });
 }
 

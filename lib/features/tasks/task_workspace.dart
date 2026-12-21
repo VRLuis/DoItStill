@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../presentation/persistence_error_presenter.dart';
 import '../persistence/local_database.dart';
@@ -13,10 +14,10 @@ import 'task_details_pane.dart';
 import 'task_list_pane.dart';
 import 'task_repository.dart';
 import 'task_title_shortcut_parser.dart';
+import 'task_title_shortcut_badge.dart';
+import 'project_workspace_pane.dart';
 
-enum TaskWorkspaceSection { today, inbox, highPriority, projects }
-
-enum _CompactWorkspacePane { tasks, details }
+enum TaskWorkspaceSection { today, inbox, highPriority, projects, pomodoro }
 
 class TaskWorkspace extends StatefulWidget {
   const TaskWorkspace({
@@ -37,11 +38,16 @@ class TaskWorkspace extends StatefulWidget {
 }
 
 class _TaskWorkspaceState extends State<TaskWorkspace> {
-  final _titleController = TextEditingController();
+  final _titleController = _TaskTitleShortcutController(
+    existingProjects: const [],
+  );
+  final _titleFocusNode = FocusNode();
   final _noteController = MarkdownNoteEditingController();
   final _noteFocusNode = FocusNode();
   final _projectController = TextEditingController();
+  final _projectFocusNode = FocusNode();
   final _tagsController = TextEditingController();
+  final _tagsFocusNode = FocusNode();
   final _countdownSecondsController = TextEditingController(text: '1500');
   final _workDurationMinutesController = TextEditingController(text: '25');
   final _shortBreakMinutesController = TextEditingController(text: '5');
@@ -49,29 +55,31 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   final _longBreakIntervalController = TextEditingController(text: '4');
   final _taskListScrollController = ScrollController();
   List<TaskRecord> _tasks = [];
+  List<ProjectRecord> _projects = [];
+  List<ProjectSectionRecord> _projectSections = [];
   List<TaskStatus> _statuses = [];
   List<SessionRecord> _sessionHistory = [];
   List<SessionRecord> _recentSessions = [];
   SessionRecord? _activeSession;
   SessionMode? _recommendedNextMode;
   int? _selectedTaskId;
-  _CompactWorkspacePane _compactWorkspacePane = _CompactWorkspacePane.tasks;
+  int? _selectedProjectId;
+  int? _pomodoroTaskId;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
-  TaskListFilter _taskListFilter = TaskListFilter.all;
-  String? _projectFilter;
-  String? _tagFilter;
   bool _isLoading = true;
   String? _loadError;
   Timer? _displayTicker;
-  Timer? _noteSaveTimer;
   StreamSubscription<SessionStateUpdate>? _sessionStateSubscription;
   bool _hasReconciledOnLaunch = false;
   bool _isCheckingSessionExpiry = false;
   Future<bool>? _noteSaveInFlight;
+  Future<bool>? _taskDetailsSaveInFlight;
   bool _isNoteDirty = false;
+  bool _areTaskDetailsDirty = false;
   bool _isSavingNote = false;
   String? _noteSaveError;
+  StateSetter? _taskDetailsDialogSetState;
 
   TaskRecord? get _selectedTask {
     for (final task in _tasks) {
@@ -82,72 +90,70 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     return null;
   }
 
+  ProjectRecord? get _selectedProject {
+    for (final project in _projects) {
+      if (project.id == _selectedProjectId) {
+        return project;
+      }
+    }
+    return null;
+  }
+
+  TaskRecord? get _selectedPomodoroTask {
+    for (final task in _tasks) {
+      if (task.id == _pomodoroTaskId && !task.isArchived) {
+        return task;
+      }
+    }
+    return null;
+  }
+
   List<TaskRecord> get _visibleTasks =>
-      _tasks.where(_matchesTaskFilters).toList(growable: false);
+      _tasks.where(_matchesWorkspaceSection).toList(growable: false);
 
   String get _sectionTitle => switch (widget.section) {
     TaskWorkspaceSection.today => 'Today',
     TaskWorkspaceSection.inbox => 'Inbox',
     TaskWorkspaceSection.highPriority => 'High Priority',
     TaskWorkspaceSection.projects => 'Projects',
+    TaskWorkspaceSection.pomodoro => 'Pomodoro',
   };
 
   List<String> get _projectNames {
-    final names = _tasks
-        .map((task) => task.projectName)
-        .whereType<String>()
-        .toSet()
-        .toList();
+    final names = <String>{
+      ..._projects.map((project) => project.name),
+      ..._tasks.map((task) => task.projectName).whereType<String>(),
+    }.toList();
     names.sort(
       (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
     );
     return names;
   }
 
-  List<String> get _tagNames {
-    final names = _tasks.expand((task) => task.tags).toSet().toList();
-    names.sort(
-      (first, second) => first.toLowerCase().compareTo(second.toLowerCase()),
-    );
-    return names;
-  }
-
-  bool _matchesTaskFilters(TaskRecord task) {
+  bool _matchesWorkspaceSection(TaskRecord task) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final matchesSection = switch (widget.section) {
+    return switch (widget.section) {
       TaskWorkspaceSection.today =>
         task.dueDate != null &&
             _dateOnly(task.dueDate!).isAtSameMomentAs(today),
-      TaskWorkspaceSection.inbox =>
-        task.statusName != 'Done' && task.projectName == null,
+      TaskWorkspaceSection.inbox => task.projectName == null,
       TaskWorkspaceSection.highPriority => task.priority == TaskPriority.high,
-      TaskWorkspaceSection.projects => task.projectName != null,
+      TaskWorkspaceSection.projects =>
+        _selectedProjectId != null && task.projectId == _selectedProjectId,
+      TaskWorkspaceSection.pomodoro => false,
     };
-    final matchesDateFilter = switch (_taskListFilter) {
-      TaskListFilter.all => true,
-      TaskListFilter.today =>
-        task.dueDate != null &&
-            _dateOnly(task.dueDate!).isAtSameMomentAs(today),
-      TaskListFilter.upcoming =>
-        task.dueDate != null && _dateOnly(task.dueDate!).isAfter(today),
-      TaskListFilter.highPriority => task.priority == TaskPriority.high,
-    };
-    return matchesSection &&
-        matchesDateFilter &&
-        (_projectFilter == null || task.projectName == _projectFilter) &&
-        (_tagFilter == null || task.tags.contains(_tagFilter));
   }
 
-  void _clearSelectionIfFilteredOut() {
+  void _clearSelectionIfOutsideSection() {
     final selectedTask = _selectedTask;
-    if (selectedTask != null && !_matchesTaskFilters(selectedTask)) {
-      _noteSaveTimer?.cancel();
+    if (selectedTask != null && !_matchesWorkspaceSection(selectedTask)) {
       _selectedTaskId = null;
       _sessionHistory = const [];
       _titleController.clear();
       _noteController.clear();
       _isNoteDirty = false;
+      _areTaskDetailsDirty = false;
       _noteSaveError = null;
       _projectController.clear();
       _tagsController.clear();
@@ -173,6 +179,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _selectedSessionMode = recommendedNextMode;
       }
     });
+    _refreshTaskDetailsDialog();
     _updateDisplayTicker(update.snapshot.activeSession);
     final completion = update.completion;
     if (completion != null) {
@@ -192,6 +199,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   @override
   void initState() {
     super.initState();
+    if (widget.section == TaskWorkspaceSection.pomodoro) {
+      _selectedSessionMode = SessionMode.pomodoroWork;
+    }
+    _titleFocusNode.addListener(_handleTitleFocusChanged);
+    _projectFocusNode.addListener(_handleProjectFocusChanged);
+    _tagsFocusNode.addListener(_handleTagsFocusChanged);
     _noteFocusNode.addListener(_handleNoteFocusChanged);
     _listenForSessionState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -217,19 +230,22 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _handleSectionChanged(TaskWorkspaceSection section) async {
-    final noteSaved = await _flushNoteBeforeLeaving();
+    final changesSaved = await _flushTaskChangesBeforeLeaving();
     if (!mounted || section != widget.section) {
       return;
     }
     setState(() {
-      _taskListFilter = TaskListFilter.all;
-      _projectFilter = null;
-      _tagFilter = null;
-      if (noteSaved) {
-        _clearSelectionIfFilteredOut();
+      if (changesSaved) {
+        _clearSelectionIfOutsideSection();
       }
       if (section != TaskWorkspaceSection.inbox) {
         _recentSessions = const [];
+      }
+      if (section == TaskWorkspaceSection.pomodoro &&
+          _selectedSessionMode != SessionMode.pomodoroWork &&
+          _selectedSessionMode != SessionMode.shortBreak &&
+          _selectedSessionMode != SessionMode.longBreak) {
+        _selectedSessionMode = SessionMode.pomodoroWork;
       }
     });
     if (section == TaskWorkspaceSection.inbox) {
@@ -255,9 +271,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   @override
   void dispose() {
+    _taskDetailsDialogSetState = null;
     _displayTicker?.cancel();
-    _noteSaveTimer?.cancel();
     unawaited(_sessionStateSubscription?.cancel());
+    _titleFocusNode
+      ..removeListener(_handleTitleFocusChanged)
+      ..dispose();
+    _projectFocusNode
+      ..removeListener(_handleProjectFocusChanged)
+      ..dispose();
+    _tagsFocusNode
+      ..removeListener(_handleTagsFocusChanged)
+      ..dispose();
     _noteFocusNode
       ..removeListener(_handleNoteFocusChanged)
       ..dispose();
@@ -286,6 +311,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _hasReconciledOnLaunch = true;
       }
       final pomodoroSettings = await widget.sessionCoordinator.loadSettings();
+      final projects = await widget.taskRepository.getProjects();
+      final selectedProjectId =
+          projects.any((project) => project.id == _selectedProjectId)
+          ? _selectedProjectId
+          : null;
+      final projectSections = selectedProjectId == null
+          ? const <ProjectSectionRecord>[]
+          : await widget.taskRepository.getProjectSections(selectedProjectId);
+      _selectedProjectId = selectedProjectId;
       final tasks = await widget.taskRepository.getTasks(
         includeArchived: _includeArchived,
       );
@@ -293,7 +327,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       final activeSession = await widget.sessionCoordinator.getActiveSession();
       final selectedTaskId =
           tasks.any(
-            (task) => task.id == _selectedTaskId && _matchesTaskFilters(task),
+            (task) =>
+                task.id == _selectedTaskId && _matchesWorkspaceSection(task),
           )
           ? _selectedTaskId
           : null;
@@ -308,6 +343,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       }
       setState(() {
         _tasks = tasks;
+        _projects = projects;
+        _titleController.updateExistingProjects(_projectNames);
+        _projectSections = projectSections;
         _statuses = statuses;
         _selectedTaskId = selectedTaskId;
         _activeSession = activeSession;
@@ -325,15 +363,14 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _projectController.text = selectedTask?.projectName ?? '';
           _tagsController.text = selectedTask?.tags.join(', ') ?? '';
         }
-        if (_projectFilter != null &&
-            !tasks.any((task) => task.projectName == _projectFilter)) {
-          _projectFilter = null;
-        }
-        if (_tagFilter != null &&
-            !tasks.any((task) => task.tags.contains(_tagFilter))) {
-          _tagFilter = null;
+        if (_pomodoroTaskId != null &&
+            !tasks.any(
+              (task) => task.id == _pomodoroTaskId && !task.isArchived,
+            )) {
+          _pomodoroTaskId = null;
         }
       });
+      _refreshTaskDetailsDialog();
       _updateDisplayTicker(activeSession);
       if (widget.section == TaskWorkspaceSection.inbox) {
         unawaited(_loadRecentSessions());
@@ -354,7 +391,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     Future<void> Function() write, {
     bool syncEditor = true,
   }) async {
-    if (!await _flushNoteBeforeLeaving()) {
+    if (!await _flushTaskChangesBeforeLeaving()) {
       return;
     }
     try {
@@ -375,16 +412,153 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
   }
 
-  void _handleNoteChanged(int taskId) {
+  void _handleNoteChanged() {
     setState(() {
       _isNoteDirty = true;
       _noteSaveError = null;
     });
-    _noteSaveTimer?.cancel();
-    _noteSaveTimer = Timer(
-      const Duration(milliseconds: 500),
-      () => unawaited(_saveNote(taskId)),
+  }
+
+  void _handleTaskFieldsChanged() {
+    _areTaskDetailsDirty = true;
+    _refreshTaskDetailsDialog();
+  }
+
+  void _handleTitleFocusChanged() =>
+      _saveTaskDetailsOnFocusLoss(_titleFocusNode);
+
+  void _handleProjectFocusChanged() =>
+      _saveTaskDetailsOnFocusLoss(_projectFocusNode);
+
+  void _handleTagsFocusChanged() => _saveTaskDetailsOnFocusLoss(_tagsFocusNode);
+
+  void _saveTaskDetailsOnFocusLoss(FocusNode focusNode) {
+    if (focusNode.hasFocus) {
+      return;
+    }
+    final taskId = _selectedTaskId;
+    if (taskId != null && _areTaskDetailsDirty) {
+      unawaited(_saveTaskDetails(taskId));
+    }
+  }
+
+  Future<bool> _flushTaskChangesBeforeLeaving() async {
+    if (!await _flushNoteBeforeLeaving()) {
+      return false;
+    }
+    final taskId = _selectedTaskId;
+    if (taskId == null || !_areTaskDetailsDirty) {
+      return true;
+    }
+    return _saveTaskDetails(taskId);
+  }
+
+  Future<bool> _saveTaskDetails(int taskId) async {
+    if (taskId != _selectedTaskId || !_areTaskDetailsDirty) {
+      return true;
+    }
+
+    final currentSave = _taskDetailsSaveInFlight;
+    if (currentSave != null) {
+      final saved = await currentSave;
+      if (!mounted) {
+        return saved;
+      }
+      if (!saved) {
+        return false;
+      }
+      if (taskId != _selectedTaskId || !_areTaskDetailsDirty) {
+        return true;
+      }
+      return _saveTaskDetails(taskId);
+    }
+
+    final titleInput = _titleController.text;
+    final parsedTitle = const TaskTitleShortcutParser().parse(
+      titleInput,
+      now: DateTime.now(),
+      existingProjects: _projectNames,
     );
+    if (parsedTitle.title.isEmpty) {
+      _showMessage('Task title cannot be blank.');
+      return false;
+    }
+    final projectInput = _projectController.text;
+    final tagsInput = _tagsController.text;
+    final projectName = parsedTitle.projectName ?? projectInput.trim();
+    final saveOperation = _persistTaskDetailsSnapshot(
+      taskId,
+      titleInput: titleInput,
+      parsedTitle: parsedTitle,
+      projectInput: projectInput,
+      tagsInput: tagsInput,
+      projectName: projectName,
+    );
+    _taskDetailsSaveInFlight = saveOperation;
+    late final bool saved;
+    try {
+      saved = await saveOperation;
+    } finally {
+      if (identical(_taskDetailsSaveInFlight, saveOperation)) {
+        _taskDetailsSaveInFlight = null;
+      }
+    }
+    if (!saved || !mounted) {
+      return saved;
+    }
+    if (taskId != _selectedTaskId) {
+      return true;
+    }
+    if (_areTaskDetailsDirty) {
+      return _saveTaskDetails(taskId);
+    }
+    await _load(syncEditor: false);
+    return true;
+  }
+
+  Future<bool> _persistTaskDetailsSnapshot(
+    int taskId, {
+    required String titleInput,
+    required ParsedTaskTitle parsedTitle,
+    required String projectInput,
+    required String tagsInput,
+    required String projectName,
+  }) async {
+    try {
+      await widget.taskRepository.updateTask(
+        taskId,
+        title: parsedTitle.title,
+        priority: parsedTitle.priority,
+        dueDate: parsedTitle.dueDate,
+        projectName: projectName.isEmpty ? null : projectName,
+        clearProject: projectName.isEmpty,
+        tags: tagsInput.split(','),
+      );
+      if (!mounted) {
+        return true;
+      }
+      if (_titleController.text == titleInput &&
+          _projectController.text == projectInput &&
+          _tagsController.text == tagsInput) {
+        _titleController.text = parsedTitle.title;
+        _areTaskDetailsDirty = false;
+      }
+      return true;
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+      return false;
+    } on TaskNotFoundException {
+      _showMessage('That task is no longer available. Refresh and try again.');
+      return false;
+    } on StateError catch (error) {
+      _showMessage(error.message.toString());
+      return false;
+    } on ArgumentError catch (error) {
+      _showMessage(error.message?.toString() ?? 'The value is not valid.');
+      return false;
+    }
   }
 
   void _handleNoteFocusChanged() {
@@ -395,7 +569,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<bool> _flushNoteBeforeLeaving() async {
-    _noteSaveTimer?.cancel();
     final taskId = _selectedTaskId;
     if (taskId == null || !_isNoteDirty) {
       return true;
@@ -404,7 +577,6 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<bool> _saveNote(int taskId) async {
-    _noteSaveTimer?.cancel();
     if (taskId != _selectedTaskId || !_isNoteDirty) {
       return true;
     }
@@ -429,6 +601,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       _isSavingNote = true;
       _noteSaveError = null;
     });
+    _refreshTaskDetailsDialog();
     final saveOperation = _persistNoteSnapshot(taskId, markdown);
     _noteSaveInFlight = saveOperation;
     final saved = await saveOperation;
@@ -474,6 +647,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           );
         }
       });
+      _refreshTaskDetailsDialog();
       return true;
     } on PersistenceException catch (error) {
       if (mounted) {
@@ -481,6 +655,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _isSavingNote = false;
           _noteSaveError = 'Could not save. Your note is still here.';
         });
+        _refreshTaskDetailsDialog();
         showPersistenceError(context, error.userMessage);
       }
       return false;
@@ -490,6 +665,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           _isSavingNote = false;
           _noteSaveError = 'Could not save. Your note is still here.';
         });
+        _refreshTaskDetailsDialog();
         _showMessage(
           'That task is no longer available. Refresh and try again.',
         );
@@ -570,7 +746,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     _longBreakIntervalController.text = settings.longBreakInterval.toString();
   }
 
-  Future<void> _createTask() async {
+  Future<void> _createTask({int? projectId, int? projectSectionId}) async {
     final title = await showDialog<String>(
       context: context,
       builder: (context) => _CreateTaskDialog(existingProjects: _projectNames),
@@ -578,12 +754,13 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     if (title == null || !mounted) {
       return;
     }
-    if (!await _flushNoteBeforeLeaving()) {
+    if (!await _flushTaskChangesBeforeLeaving()) {
       return;
     }
+    final now = DateTime.now();
     final parsedTitle = const TaskTitleShortcutParser().parse(
       title,
-      now: DateTime.now(),
+      now: now,
       existingProjects: _projectNames,
     );
     if (parsedTitle.title.isEmpty) {
@@ -593,12 +770,17 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     try {
       final task = await widget.taskRepository.createTask(
         title: parsedTitle.title,
-        priority: parsedTitle.priority ?? TaskPriority.medium,
-        dueDate: parsedTitle.dueDate,
-        projectName: parsedTitle.projectName,
+        priority:
+            parsedTitle.priority ??
+            (widget.section == TaskWorkspaceSection.highPriority
+                ? TaskPriority.high
+                : TaskPriority.medium),
+        dueDate: parsedTitle.dueDate ?? _defaultDueDateForCurrentSection(now),
+        projectName: projectId == null ? parsedTitle.projectName : null,
+        projectId: projectId,
+        projectSectionId: projectSectionId,
       );
       _selectedTaskId = task.id;
-      _compactWorkspacePane = _CompactWorkspacePane.details;
       await _load();
     } on PersistenceException catch (error) {
       if (mounted) {
@@ -609,11 +791,194 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
   }
 
+  DateTime? _defaultDueDateForCurrentSection(DateTime now) {
+    final today = DateTime(now.year, now.month, now.day);
+    if (widget.section == TaskWorkspaceSection.today) {
+      return today;
+    }
+    return null;
+  }
+
+  Future<void> _createProject(String name) async {
+    final duplicate = _projects.any(
+      (project) => project.name.toLowerCase() == name.trim().toLowerCase(),
+    );
+    if (duplicate) {
+      _showMessage('A project with this name already exists.');
+      return;
+    }
+    try {
+      final project = await widget.taskRepository.createProject(name: name);
+      if (!mounted) {
+        return;
+      }
+      setState(() {
+        _selectedProjectId = project.id;
+      });
+      await _load();
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    }
+  }
+
+  Future<void> _createProjectSection(String name) async {
+    final project = _selectedProject;
+    if (project == null) {
+      return;
+    }
+    final duplicate = _projectSections.any(
+      (section) => section.name.toLowerCase() == name.trim().toLowerCase(),
+    );
+    if (duplicate) {
+      _showMessage('A section with this name already exists.');
+      return;
+    }
+    await _runWrite(() async {
+      await widget.taskRepository.createProjectSection(
+        projectId: project.id,
+        name: name,
+      );
+    });
+  }
+
+  Future<void> _renameProjectSection(
+    ProjectSectionRecord section,
+    String name,
+  ) => _runWrite(
+    () => widget.taskRepository.updateProjectSection(section.id, name: name),
+  );
+
+  Future<void> _deleteProjectSection(
+    ProjectSectionRecord section,
+    int? moveTasksToSectionId,
+  ) => _runWrite(
+    () => widget.taskRepository.deleteProjectSection(
+      section.id,
+      moveTasksToSectionId: moveTasksToSectionId,
+    ),
+  );
+
+  Future<void> _deleteProject(ProjectRecord project) =>
+      _runWrite(() => widget.taskRepository.deleteProject(project.id));
+
+  Future<void> _selectProject(ProjectRecord project) async {
+    if (_selectedProjectId == project.id ||
+        !await _flushTaskChangesBeforeLeaving() ||
+        !mounted) {
+      return;
+    }
+    setState(() {
+      _selectedProjectId = project.id;
+      _clearSelectionIfOutsideSection();
+    });
+    await _load();
+  }
+
+  Future<void> _returnToProjectList() async {
+    if (!await _flushTaskChangesBeforeLeaving() || !mounted) {
+      return;
+    }
+    setState(() {
+      _selectedProjectId = null;
+      _projectSections = const [];
+      _clearSelectionIfOutsideSection();
+    });
+  }
+
+  Future<void> _setProjectView(ProjectViewMode viewMode) async {
+    final project = _selectedProject;
+    if (project == null || viewMode == project.viewMode) {
+      return;
+    }
+    await _runWrite(
+      () => widget.taskRepository.updateProjectView(
+        project.id,
+        viewMode: viewMode,
+      ),
+    );
+  }
+
+  Future<void> _moveTaskToProjectSection(
+    TaskRecord task,
+    ProjectSectionRecord section,
+  ) => _runWrite(
+    () =>
+        widget.taskRepository.updateTask(task.id, projectSectionId: section.id),
+  );
+
+  Widget _buildProjectsWorkspace() {
+    final project = _selectedProject;
+    final listContent = project == null
+        ? const SizedBox.shrink()
+        : _buildCenteredContent(
+            _buildTaskListPane(projectList: true),
+            maxWidth: 760,
+          );
+    final kanbanContent = project == null
+        ? const SizedBox.shrink()
+        : _buildCenteredContent(
+            ProjectKanbanBoard(
+              project: project,
+              sections: _projectSections,
+              tasks: _visibleTasks,
+              selectedTaskId: _selectedTaskId,
+              onCreateSection: _createProjectSection,
+              onRenameSection: _renameProjectSection,
+              onDeleteSection: _deleteProjectSection,
+              onCreateTask: (section) => _createTask(
+                projectId: project.id,
+                projectSectionId: section.id,
+              ),
+              onTaskSelected: _openTaskDetails,
+              onTaskCompletionChanged: _toggleTaskCompletion,
+              onTaskMoved: _moveTaskToProjectSection,
+              onDeleteTask: _deleteTask,
+            ),
+            maxWidth: 1440,
+          );
+
+    final workspaceWidth = project?.viewMode == ProjectViewMode.kanban
+        ? 1440.0
+        : 760.0;
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: workspaceWidth),
+        child: ProjectWorkspacePane(
+          projects: _projects,
+          tasks: _tasks,
+          selectedProject: project,
+          view: project?.viewMode ?? ProjectViewMode.list,
+          isLoading: _isLoading,
+          loadError: _loadError,
+          listContent: listContent,
+          kanbanContent: kanbanContent,
+          onProjectSelected: _selectProject,
+          onProjectBack: _returnToProjectList,
+          onViewChanged: _setProjectView,
+          onCreateProject: _createProject,
+          onDeleteProject: _deleteProject,
+          onRetryLoad: _load,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCenteredContent(Widget content, {required double maxWidth}) =>
+      Center(
+        child: ConstrainedBox(
+          key: const Key('centered-section-content'),
+          constraints: BoxConstraints(maxWidth: maxWidth),
+          child: content,
+        ),
+      );
+
   Future<void> _selectTask(TaskRecord task) async {
     if (task.id == _selectedTaskId) {
       return;
     }
-    if (!await _flushNoteBeforeLeaving()) {
+    if (!await _flushTaskChangesBeforeLeaving()) {
       return;
     }
     if (!mounted) {
@@ -621,8 +986,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
     setState(() {
       _selectedTaskId = task.id;
-      _compactWorkspacePane = _CompactWorkspacePane.details;
       _titleController.text = task.title;
+      _areTaskDetailsDirty = false;
       _noteController.text = task.note;
       _isNoteDirty = false;
       _noteSaveError = null;
@@ -643,11 +1008,103 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     }
   }
 
-  Future<void> _deleteSelectedTask() async {
-    final task = _selectedTask;
-    if (task == null) {
+  Future<void> _openTaskDetails(TaskRecord task) async {
+    await _selectTask(task);
+    if (!mounted) {
       return;
     }
+    try {
+      await showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            void refreshDialog() {
+              if (dialogContext.mounted) {
+                setDialogState(() {});
+              }
+            }
+
+            _taskDetailsDialogSetState = (rebuild) {
+              if (dialogContext.mounted) {
+                setDialogState(rebuild);
+              }
+            };
+            final screenSize = MediaQuery.sizeOf(context);
+            final dialogWidth = (screenSize.width - 48)
+                .clamp(280.0, 1000.0)
+                .toDouble();
+            final dialogHeight = (screenSize.height - 48)
+                .clamp(280.0, 880.0)
+                .toDouble();
+            return Dialog(
+              key: const Key('task-details-dialog'),
+              insetPadding: const EdgeInsets.all(24),
+              child: SizedBox(
+                width: dialogWidth,
+                height: dialogHeight,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Task details',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                          IconButton(
+                            key: const Key('task-details-close'),
+                            tooltip: 'Close task details',
+                            onPressed: () => _closeTaskDetails(dialogContext),
+                            icon: const Icon(Icons.close_rounded),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: _buildTaskDetails(
+                        dialogContext: dialogContext,
+                        onDialogChanged: refreshDialog,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      _taskDetailsDialogSetState = null;
+    }
+  }
+
+  Future<void> _closeTaskDetails(BuildContext dialogContext) async {
+    if (!await _flushTaskChangesBeforeLeaving()) {
+      return;
+    }
+    if (dialogContext.mounted) {
+      _taskDetailsDialogSetState = null;
+      Navigator.of(dialogContext).pop();
+    }
+  }
+
+  void _refreshTaskDetailsDialog() {
+    _taskDetailsDialogSetState?.call(() {});
+  }
+
+  Future<void> _deleteSelectedTask() async {
+    final task = _selectedTask;
+    if (task != null) {
+      await _deleteTask(task);
+    }
+  }
+
+  Future<void> _deleteTask(TaskRecord task) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -662,21 +1119,19 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             child: const Text('Cancel'),
           ),
           FilledButton(
+            key: const Key('task-delete-confirm'),
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Delete'),
           ),
         ],
       ),
     );
-    if (confirmed == true) {
-      if (!await _flushNoteBeforeLeaving()) {
-        return;
-      }
+    if (confirmed == true && mounted) {
       await _runWrite(() => widget.taskRepository.deleteTask(task.id));
     }
   }
 
-  Future<void> _startSession(TaskRecord task) async {
+  Future<void> _startSession(TaskRecord? task, {String? successMessage}) async {
     final activeSession = _activeSession;
     if (activeSession?.status == SessionStatus.running) {
       _showMessage(
@@ -684,11 +1139,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       );
       return;
     }
-    if (activeSession != null && activeSession.taskId != task.id) {
+    if (activeSession != null && activeSession.taskId != task?.id) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('Start a session for another task?'),
+          title: Text(
+            task == null
+                ? 'Start a session without a task?'
+                : 'Start a session for another task?',
+          ),
           content: Text(
             '“${activeSession.taskTitle}” will remain paused while this session runs.',
           ),
@@ -720,12 +1179,15 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
     await _runWrite(() async {
       await widget.sessionCoordinator.startSession(
-        taskId: task.id,
-        taskTitle: task.title,
+        taskId: task?.id,
+        taskTitle: task?.title ?? 'No task',
         mode: _selectedSessionMode,
         targetSeconds: targetSeconds,
       );
       _recommendedNextMode = null;
+      if (successMessage != null) {
+        _showMessage(successMessage);
+      }
     });
   }
 
@@ -735,14 +1197,79 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       return;
     }
 
-    if (_activeSession?.taskId == task.id) {
-      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
+    final activeSession = _activeSession;
+    if (activeSession != null && activeSession.taskId == task.id) {
+      _showMessage(
+        activeSession.status == SessionStatus.running
+            ? 'Timer already running for ${task.title}.'
+            : 'A session for ${task.title} is paused.',
+      );
       return;
     }
+    await _startSession(task, successMessage: 'Started ${task.title}.');
+  }
 
-    await _startSession(task);
-    if (mounted && _selectedTaskId == task.id) {
-      setState(() => _compactWorkspacePane = _CompactWorkspacePane.details);
+  Future<void> _toggleTaskCompletion(TaskRecord task, bool isCompleted) async {
+    TaskStatus? targetStatus;
+    if (isCompleted) {
+      for (final status in _statuses) {
+        if (status.name.trim().toLowerCase() == 'done') {
+          targetStatus = status;
+          break;
+        }
+      }
+    } else {
+      for (final status in _statuses) {
+        if (status.name.trim().toLowerCase() == 'to do') {
+          targetStatus = status;
+          break;
+        }
+      }
+      targetStatus ??= _statuses.where((status) {
+        return status.name.trim().toLowerCase() != 'done';
+      }).firstOrNull;
+    }
+    if (targetStatus == null) {
+      _showMessage(
+        isCompleted
+            ? 'A “Done” status is required to complete tasks.'
+            : 'No active task status is available.',
+      );
+      return;
+    }
+    if (!await _flushTaskChangesBeforeLeaving()) {
+      return;
+    }
+    try {
+      await widget.taskRepository.updateTask(
+        task.id,
+        statusId: targetStatus.id,
+      );
+      if (isCompleted) {
+        await _playTaskCompletionSound();
+      }
+      await _load(syncEditor: false);
+    } on PersistenceException catch (error) {
+      if (mounted) {
+        showPersistenceError(context, error.userMessage);
+      }
+    } on TaskNotFoundException {
+      _showMessage('That task is no longer available. Refresh and try again.');
+      await _load();
+    }
+  }
+
+  Future<void> _playTaskCompletionSound() async {
+    try {
+      await SystemSound.play(SystemSoundType.alert);
+    } on MissingPluginException {
+      if (mounted) {
+        _showMessage('Task completed, but the sound could not be played.');
+      }
+    } on PlatformException {
+      if (mounted) {
+        _showMessage('Task completed, but the sound could not be played.');
+      }
     }
   }
 
@@ -823,7 +1350,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<void> _switchArchivedVisibility(bool includeArchived) async {
-    if (!await _flushNoteBeforeLeaving()) {
+    if (!await _flushTaskChangesBeforeLeaving()) {
       return;
     }
     setState(() {
@@ -881,139 +1408,109 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     );
   }
 
-  Future<void> _saveTaskMetadata(TaskRecord task) => _runWrite(
-    () => widget.taskRepository.updateTask(
-      task.id,
-      projectName: _projectController.text.trim().isEmpty
-          ? null
-          : _projectController.text,
-      clearProject: _projectController.text.trim().isEmpty,
-      tags: _tagsController.text.split(','),
-    ),
-  );
-
-  Future<void> _setDateFilter(TaskListFilter? filter) async {
-    if (filter == null) {
-      return;
-    }
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _taskListFilter = filter;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
-  Future<void> _setProjectFilter(String? projectName) async {
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _projectFilter = projectName;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
-  Future<void> _setTagFilter(String? tagName) async {
-    if (!await _flushNoteBeforeLeaving()) {
-      return;
-    }
-    setState(() {
-      _tagFilter = tagName;
-      _clearSelectionIfFilteredOut();
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final taskList = SizedBox(
-          width: constraints.maxWidth < 850 ? null : 300,
-          height: constraints.maxWidth < 850 ? 260 : null,
-          child: _buildTaskListPane(),
-        );
-        final details = _buildTaskDetails();
-        if (constraints.maxWidth < 850) {
-          return Column(
+    if (widget.section == TaskWorkspaceSection.pomodoro) {
+      return _buildStandalonePomodoro();
+    }
+    if (widget.section == TaskWorkspaceSection.projects) {
+      return _buildProjectsWorkspace();
+    }
+    return _buildCenteredContent(_buildTaskListPane(), maxWidth: 760);
+  }
+
+  Widget _buildStandalonePomodoro() {
+    final pomodoroTasks = _tasks.where((task) => !task.isArchived);
+    final colorScheme = Theme.of(context).colorScheme;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                child: SegmentedButton<_CompactWorkspacePane>(
-                  key: const Key('compact-workspace-switcher'),
-                  showSelectedIcon: false,
-                  segments: const [
-                    ButtonSegment(
-                      value: _CompactWorkspacePane.tasks,
-                      label: Text('Tasks'),
-                      icon: Icon(Icons.checklist_rounded),
+              Row(
+                children: [
+                  Icon(Icons.timer_rounded, color: colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Pomodoro',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(fontWeight: FontWeight.w700),
                     ),
-                    ButtonSegment(
-                      value: _CompactWorkspacePane.details,
-                      label: Text('Details'),
-                      icon: Icon(Icons.subject_rounded),
-                    ),
-                  ],
-                  selected: {_compactWorkspacePane},
-                  onSelectionChanged: (selection) async {
-                    final pane = selection.first;
-                    if (pane == _CompactWorkspacePane.tasks &&
-                        !await _flushNoteBeforeLeaving()) {
-                      return;
-                    }
-                    if (mounted) {
-                      setState(() => _compactWorkspacePane = pane);
-                    }
-                  },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Start a focus interval on its own or attach it to a task.',
+                style: Theme.of(context).textTheme.bodyLarge
+                    ?.copyWith(color: colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 20),
+              DropdownButtonFormField<int?>(
+                key: const Key('pomodoro-task-selector'),
+                initialValue: _selectedPomodoroTask?.id,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Task (optional)',
+                  border: OutlineInputBorder(),
                 ),
+                items: [
+                  const DropdownMenuItem<int?>(
+                    value: null,
+                    child: Text('No task (standalone)'),
+                  ),
+                  for (final task in pomodoroTasks)
+                    DropdownMenuItem<int?>(
+                      value: task.id,
+                      child: Text(task.title, overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: (taskId) => setState(() {
+                  _pomodoroTaskId = taskId;
+                }),
               ),
-              Expanded(
-                child: _compactWorkspacePane == _CompactWorkspacePane.tasks
-                    ? taskList
-                    : details,
-              ),
+              const SizedBox(height: 16),
+              _buildSessionControls(_selectedPomodoroTask, pomodoroOnly: true),
             ],
-          );
-        }
-        return Row(
-          children: [
-            taskList,
-            const VerticalDivider(width: 1),
-            Expanded(child: details),
-          ],
-        );
-      },
+          ),
+        ),
+      ),
     );
   }
 
-  Widget _buildTaskListPane() => TaskListPane(
+  Widget _buildTaskListPane({bool projectList = false}) => TaskListPane(
     isInbox: widget.section == TaskWorkspaceSection.inbox,
-    sectionTitle: _sectionTitle,
+    sectionTitle: projectList ? 'Tasks' : _sectionTitle,
     tasks: _visibleTasks,
-    hasAnyTasks: _tasks.isNotEmpty,
     selectedTaskId: _selectedTaskId,
     includeArchived: _includeArchived,
-    taskListFilter: _taskListFilter,
-    projectFilter: _projectFilter,
-    tagFilter: _tagFilter,
-    projectNames: _projectNames,
-    tagNames: _tagNames,
     recentSessions: _recentSessions,
     isLoading: _isLoading,
     loadError: _loadError,
     scrollController: _taskListScrollController,
-    onCreateTask: _createTask,
+    groupTasksByProject: !projectList,
     onArchivedVisibilityChanged: _switchArchivedVisibility,
-    onDateFilterChanged: _setDateFilter,
-    onProjectFilterChanged: _setProjectFilter,
-    onTagFilterChanged: _setTagFilter,
-    onTaskSelected: _selectTask,
+    onTaskSelected: _openTaskDetails,
     onQuickPlay: _quickPlayTask,
+    onTaskCompletionChanged: _toggleTaskCompletion,
+    onDeleteTask: _deleteTask,
+    onCreateTask: () => _createTask(
+      projectId: projectList ? _selectedProjectId : null,
+      projectSectionId: projectList && _projectSections.isNotEmpty
+          ? _projectSections.first.id
+          : null,
+    ),
     onRetryLoad: _load,
   );
 
-  Widget _buildTaskDetails() {
+  Widget _buildTaskDetails({
+    required BuildContext dialogContext,
+    required VoidCallback onDialogChanged,
+  }) {
     final selectedTask = _selectedTask;
     final noteSaveStatus =
         _noteSaveError ??
@@ -1027,70 +1524,102 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       task: selectedTask,
       statuses: _statuses,
       titleController: _titleController,
+      titleFocusNode: _titleFocusNode,
+      titleShortcuts: _titleController.parsedTitle.shortcuts,
       noteController: _noteController,
       noteFocusNode: _noteFocusNode,
       projectController: _projectController,
+      projectFocusNode: _projectFocusNode,
       tagsController: _tagsController,
+      tagsFocusNode: _tagsFocusNode,
       noteSaveStatus: noteSaveStatus,
       hasNoteSaveError: _noteSaveError != null,
       sessionHistory: _sessionHistory,
       activeSession: _activeSession,
-      sessionPanel: selectedTask == null
-          ? null
-          : _buildSessionControls(selectedTask),
-      onTaskAction: (action) {
+      onTaskAction: (action) async {
         if (selectedTask == null) {
           return;
         }
         if (action == TaskEditorAction.archive) {
-          _runWrite(
+          await _runWrite(
             () => widget.taskRepository.setArchived(
               selectedTask.id,
               archived: !selectedTask.isArchived,
             ),
           );
         } else {
-          _deleteSelectedTask();
+          await _deleteSelectedTask();
+        }
+        onDialogChanged();
+        if (_selectedTask == null && dialogContext.mounted) {
+          _taskDetailsDialogSetState = null;
+          Navigator.of(dialogContext).pop();
         }
       },
-      onSaveTitle: _saveTaskTitle,
+      onTaskFieldsChanged: _handleTaskFieldsChanged,
+      onSaveTaskFields: (task) => unawaited(_saveTaskDetails(task.id)),
       onStatusChanged: (statusId) {
         if (selectedTask != null) {
-          _runWrite(
-            () => widget.taskRepository.updateTask(
-              selectedTask.id,
-              statusId: statusId,
+          _runAndRefreshDialog(
+            () => _runWrite(
+              () => widget.taskRepository.updateTask(
+                selectedTask.id,
+                statusId: statusId,
+              ),
             ),
+            onDialogChanged,
           );
         }
       },
       onPriorityChanged: (priority) {
         if (selectedTask != null) {
-          _runWrite(
-            () => widget.taskRepository.updateTask(
-              selectedTask.id,
-              priority: priority,
+          _runAndRefreshDialog(
+            () => _runWrite(
+              () => widget.taskRepository.updateTask(
+                selectedTask.id,
+                priority: priority,
+              ),
             ),
+            onDialogChanged,
           );
         }
       },
-      onNoteChanged: _handleNoteChanged,
-      onSelectDueDate: _selectDueDate,
+      onNoteChanged: () {
+        _handleNoteChanged();
+        onDialogChanged();
+      },
+      onSelectDueDate: (task) =>
+          _runAndRefreshDialog(() => _selectDueDate(task), onDialogChanged),
       onClearDueDate: (task) => _runWrite(
         () => widget.taskRepository.updateTask(task.id, clearDueDate: true),
-      ),
-      onSelectReminder: _selectReminder,
+      ).whenComplete(onDialogChanged),
+      onSelectReminder: (task) =>
+          _runAndRefreshDialog(() => _selectReminder(task), onDialogChanged),
       onClearReminder: (task) => _runWrite(
         () => widget.taskRepository.updateTask(task.id, clearReminderAt: true),
+      ).whenComplete(onDialogChanged),
+      onResumeSession: (sessionId) => _runAndRefreshDialog(
+        () =>
+            _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
+        onDialogChanged,
       ),
-      onSaveMetadata: _saveTaskMetadata,
-      onResumeSession: (sessionId) =>
-          _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
     );
   }
 
-  Widget _buildSessionControls(TaskRecord selectedTask) => SessionPanel(
-    selectedTaskId: selectedTask.id,
+  Future<void> _runAndRefreshDialog(
+    Future<void> Function() action,
+    VoidCallback onDialogChanged,
+  ) async {
+    await action();
+    onDialogChanged();
+  }
+
+  Widget _buildSessionControls(
+    TaskRecord? selectedTask, {
+    bool pomodoroOnly = false,
+    VoidCallback? onDialogChanged,
+  }) => SessionPanel(
+    selectedTaskId: selectedTask?.id,
     activeSession: _activeSession,
     recommendedNextMode: _recommendedNextMode,
     selectedSessionMode: _selectedSessionMode,
@@ -1099,20 +1628,35 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     shortBreakMinutesController: _shortBreakMinutesController,
     longBreakMinutesController: _longBreakMinutesController,
     longBreakIntervalController: _longBreakIntervalController,
-    onSessionModeChanged: (mode) => setState(() => _selectedSessionMode = mode),
-    onStart: () => _startSession(selectedTask),
-    onPause: _pauseSession,
-    onResume: (sessionId) =>
-        _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
-    onFinish: (sessionId) =>
-        _runWrite(() => widget.sessionCoordinator.finishSession(sessionId)),
-    onDiscard: _discardSession,
-    onSavePomodoroSettings: _savePomodoroSettings,
-  );
-
-  Future<void> _saveTaskTitle(TaskRecord task) => _runWrite(
-    () =>
-        widget.taskRepository.updateTask(task.id, title: _titleController.text),
+    onSessionModeChanged: (mode) {
+      setState(() => _selectedSessionMode = mode);
+      onDialogChanged?.call();
+    },
+    onStart: () => _runAndRefreshDialog(
+      () => _startSession(selectedTask),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onPause: (sessionId) => _runAndRefreshDialog(
+      () => _pauseSession(sessionId),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onResume: (sessionId) => _runAndRefreshDialog(
+      () => _runWrite(() => widget.sessionCoordinator.resumeSession(sessionId)),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onFinish: (sessionId) => _runAndRefreshDialog(
+      () => _runWrite(() => widget.sessionCoordinator.finishSession(sessionId)),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onDiscard: (session) => _runAndRefreshDialog(
+      () => _discardSession(session),
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    onSavePomodoroSettings: () => _runAndRefreshDialog(
+      _savePomodoroSettings,
+      onDialogChanged ?? _refreshTaskDetailsDialog,
+    ),
+    pomodoroOnly: pomodoroOnly,
   );
 
   DateTime _dateOnly(DateTime value) =>
@@ -1166,6 +1710,7 @@ class _CreateTaskDialogState extends State<_CreateTaskDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           TextField(
+            key: const Key('create-task-title-field'),
             autofocus: true,
             controller: _controller,
             decoration: const InputDecoration(labelText: 'Task title'),
@@ -1177,7 +1722,7 @@ class _CreateTaskDialogState extends State<_CreateTaskDialog> {
               spacing: 8,
               runSpacing: 8,
               children: parsedTitle.shortcuts
-                  .map((shortcut) => _buildShortcutBadge(context, shortcut))
+                  .map((shortcut) => TaskTitleShortcutBadge(shortcut: shortcut))
                   .toList(),
             ),
           ],
@@ -1190,42 +1735,6 @@ class _CreateTaskDialogState extends State<_CreateTaskDialog> {
         ),
         FilledButton(onPressed: _create, child: const Text('Create')),
       ],
-    );
-  }
-
-  Widget _buildShortcutBadge(BuildContext context, TaskTitleShortcut shortcut) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final icon = switch (shortcut.type) {
-      TaskTitleShortcutType.dueDate => Icons.calendar_today_outlined,
-      TaskTitleShortcutType.priority => Icons.flag_outlined,
-      TaskTitleShortcutType.project => Icons.folder_outlined,
-    };
-
-    return Tooltip(
-      message: shortcut.token,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colorScheme.secondaryContainer,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 16, color: colorScheme.onSecondaryContainer),
-              const SizedBox(width: 6),
-              Text(
-                shortcut.badgeLabel,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: colorScheme.onSecondaryContainer,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1243,7 +1752,11 @@ class _TaskTitleShortcutController extends TextEditingController {
 
   static const _parser = TaskTitleShortcutParser();
 
-  final List<String> existingProjects;
+  List<String> existingProjects;
+
+  void updateExistingProjects(Iterable<String> projects) {
+    existingProjects = List.unmodifiable(projects);
+  }
 
   ParsedTaskTitle get parsedTitle => _parser.parse(
     text,

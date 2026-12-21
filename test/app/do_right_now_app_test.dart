@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:do_right_now/app/do_right_now_app.dart';
+import 'package:do_right_now/app/main_shell.dart';
 import 'package:do_right_now/features/desktop_integrations/unavailable_desktop_integration_adapters.dart';
 import 'package:do_right_now/features/persistence/local_database.dart';
 import 'package:do_right_now/features/sessions/session_repository.dart';
@@ -23,6 +24,52 @@ void main() {
     expect(find.text('Inbox view'), findsOneWidget);
     expect(find.text(_openError.userMessage), findsOneWidget);
     expect(find.textContaining('private database details'), findsNothing);
+  });
+
+  testWidgets('uses a pointer cursor for themed buttons', (tester) async {
+    await tester.pumpWidget(
+      DoRightNowApp(localDatabase: _FailingLocalDatabase()),
+    );
+    final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
+    final buttonStyles = [
+      theme.textButtonTheme.style,
+      theme.outlinedButtonTheme.style,
+      theme.elevatedButtonTheme.style,
+      theme.filledButtonTheme.style,
+      theme.iconButtonTheme.style,
+    ];
+
+    for (final style in buttonStyles) {
+      expect(
+        style?.mouseCursor?.resolve(const <WidgetState>{}),
+        SystemMouseCursors.click,
+      );
+    }
+  });
+
+  testWidgets('uses pointer cursors for clickable controls and sections', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      DoRightNowApp(localDatabase: _FailingLocalDatabase()),
+    );
+    final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
+
+    expect(
+      theme.checkboxTheme.mouseCursor?.resolve(const <WidgetState>{}),
+      SystemMouseCursors.click,
+    );
+    expect(
+      theme.switchTheme.mouseCursor?.resolve(const <WidgetState>{}),
+      SystemMouseCursors.click,
+    );
+    expect(theme.listTileTheme.mouseCursor, WidgetStateMouseCursor.clickable);
+
+    await tester.pumpWidget(const MaterialApp(home: MainShell()));
+    final inboxCursor = tester.widget<MouseRegion>(
+      find.byKey(const Key('navigation-destination-cursor-Inbox')),
+    );
+    expect(inboxCursor.cursor, SystemMouseCursors.click);
   });
 
   testWidgets('shows unavailable desktop integration fallbacks', (

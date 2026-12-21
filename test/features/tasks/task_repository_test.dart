@@ -105,6 +105,199 @@ void main() {
     expect(updatedTask.tags, isEmpty);
   });
 
+  test(
+    'persists projects, board sections, and task section assignments',
+    () async {
+      final project = await tasks.createProject(name: 'Product launch');
+      final sections = await tasks.getProjectSections(project.id);
+
+      expect(sections.map((section) => section.name), [
+        'To do',
+        'In progress',
+        'Done',
+      ]);
+      final reviewSection = await tasks.createProjectSection(
+        projectId: project.id,
+        name: 'Review',
+      );
+      final task = await tasks.createTask(
+        title: 'Review launch plan',
+        projectId: project.id,
+        projectSectionId: reviewSection.id,
+      );
+
+      expect(task.projectName, project.name);
+      expect(task.projectId, project.id);
+      expect(task.projectSectionId, reviewSection.id);
+      expect(task.projectSectionName, 'Review');
+      expect((await tasks.getProjects()).map((project) => project.name), [
+        'Product launch',
+      ]);
+
+      await tasks.updateTask(task.id, projectSectionId: sections[1].id);
+      final movedTask = (await tasks.getTask(task.id))!;
+      expect(movedTask.projectSectionId, sections[1].id);
+      expect(movedTask.projectSectionName, 'In progress');
+
+      final anotherProject = await tasks.createProject(name: 'Another project');
+      final anotherProjectSection = (await tasks.getProjectSections(
+        anotherProject.id,
+      )).first;
+      await expectLater(
+        tasks.updateTask(task.id, projectSectionId: anotherProjectSection.id),
+        throwsArgumentError,
+      );
+      expect((await tasks.getTask(task.id))?.projectSectionId, sections[1].id);
+    },
+  );
+
+  test(
+    'remembers each project workspace view after reopening the database',
+    () async {
+      final kanbanProject = await tasks.createProject(name: 'Board project');
+      final listProject = await tasks.createProject(name: 'List project');
+      await tasks.updateProjectView(
+        kanbanProject.id,
+        viewMode: ProjectViewMode.kanban,
+      );
+
+      await database.close();
+      database = await localDatabase.open();
+      tasks = TaskRepository(localDatabase: localDatabase, database: database);
+
+      final reopenedProjects = await tasks.getProjects();
+      expect(
+        reopenedProjects
+            .singleWhere((project) => project.id == kanbanProject.id)
+            .viewMode,
+        ProjectViewMode.kanban,
+      );
+      expect(
+        reopenedProjects
+            .singleWhere((project) => project.id == listProject.id)
+            .viewMode,
+        ProjectViewMode.list,
+      );
+    },
+  );
+
+  test('renames and deletes sections after reassigning their tasks', () async {
+    final project = await tasks.createProject(name: 'Section management');
+    final sections = await tasks.getProjectSections(project.id);
+    final reviewSection = await tasks.createProjectSection(
+      projectId: project.id,
+      name: 'Review',
+    );
+    final task = await tasks.createTask(
+      title: 'Review the plan',
+      projectId: project.id,
+      projectSectionId: reviewSection.id,
+    );
+
+    await tasks.updateProjectSection(reviewSection.id, name: 'Planning');
+    expect((await tasks.getTask(task.id))?.projectSectionName, 'Planning');
+    await expectLater(
+      tasks.updateProjectSection(reviewSection.id, name: sections.first.name),
+      throwsA(isA<StateError>()),
+    );
+    await expectLater(
+      tasks.deleteProjectSection(reviewSection.id),
+      throwsA(isA<StateError>()),
+    );
+
+    final anotherProject = await tasks.createProject(name: 'Other project');
+    final otherProjectSection = (await tasks.getProjectSections(
+      anotherProject.id,
+    )).first;
+    await expectLater(
+      tasks.deleteProjectSection(
+        reviewSection.id,
+        moveTasksToSectionId: otherProjectSection.id,
+      ),
+      throwsArgumentError,
+    );
+    expect((await tasks.getTask(task.id))?.projectSectionId, reviewSection.id);
+
+    await tasks.deleteProjectSection(
+      reviewSection.id,
+      moveTasksToSectionId: sections.first.id,
+    );
+    final movedTask = (await tasks.getTask(task.id))!;
+    expect(movedTask.projectSectionId, sections.first.id);
+    expect(movedTask.projectSectionName, sections.first.name);
+    expect(
+      (await tasks.getProjectSections(project.id)).map((section) => section.id),
+      isNot(contains(reviewSection.id)),
+    );
+  });
+
+  test(
+    'deleting a project keeps its tasks and session history in Inbox',
+    () async {
+      final project = await tasks.createProject(name: 'Keep the work');
+      final section = (await tasks.getProjectSections(project.id)).first;
+      final task = await tasks.createTask(
+        title: 'Preserve this task',
+        note: 'Keep my notes.',
+        projectId: project.id,
+        projectSectionId: section.id,
+      );
+      final sessions = SessionRepository(
+        localDatabase: localDatabase,
+        database: database,
+      );
+      await sessions.startSession(
+        taskId: task.id,
+        taskTitle: task.title,
+        mode: SessionMode.stopwatch,
+      );
+
+      await tasks.deleteProject(project.id);
+
+      final preservedTask = (await tasks.getTask(task.id))!;
+      expect(preservedTask.projectId, isNull);
+      expect(preservedTask.projectName, isNull);
+      expect(preservedTask.projectSectionId, isNull);
+      expect(preservedTask.note, 'Keep my notes.');
+      expect(await tasks.getProjectSections(project.id), isEmpty);
+      expect(
+        (await tasks.getProjects()).map((item) => item.id),
+        isNot(contains(project.id)),
+      );
+      expect(
+        (await sessions.getSessionsForTask(task.id)).single.taskTitle,
+        task.title,
+      );
+    },
+  );
+
+  test('sorts completed tasks after active tasks', () async {
+    final statuses = await tasks.getStatuses();
+    final completed = await tasks.createTask(
+      title: 'Completed first',
+      priority: TaskPriority.high,
+    );
+    await tasks.createTask(title: 'Active task', priority: TaskPriority.low);
+    await tasks.updateTask(completed.id, statusId: statuses.last.id);
+
+    expect((await tasks.getTasks()).map((task) => task.title), [
+      'Active task',
+      'Completed first',
+    ]);
+  });
+
+  test('supports a zero-priority task', () async {
+    final noPriority = TaskPriority.values.last;
+    final task = await tasks.createTask(
+      title: 'Unprioritized task',
+      priority: noPriority,
+    );
+
+    expect(noPriority.databaseValue, 'none');
+    expect(task.priority, noPriority);
+    expect((await database.query('tasks')).single['priority'], 'none');
+  });
+
   test('creates task with due date, priority, and project metadata', () async {
     final task = await tasks.createTask(
       title: 'Ship release',

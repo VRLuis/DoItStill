@@ -416,9 +416,17 @@ String _fallbackMessage({
 }
 
 ThemeData _miniPlayerTheme(Brightness brightness) {
+  const buttonStyle = ButtonStyle(
+    mouseCursor: WidgetStateMouseCursor.clickable,
+  );
   final colorScheme = ColorScheme.fromSeed(
     seedColor: const Color(0xFF397564),
     brightness: brightness,
   );
-  return ThemeData(colorScheme: colorScheme, useMaterial3: true);
+  return ThemeData(
+    colorScheme: colorScheme,
+    useMaterial3: true,
+    filledButtonTheme: FilledButtonThemeData(style: buttonStyle),
+    iconButtonTheme: IconButtonThemeData(style: buttonStyle),
+  );
 }
