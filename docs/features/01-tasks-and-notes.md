@@ -23,6 +23,7 @@
 - A task can be permanently deleted from its task-card actions menu after confirmation.
 - Creating a task from Today defaults its due date to today; workspace sections continue to show their matching tasks without additional task-list filters.
 - Selecting a task displays its note and metadata; when switching tasks, each note remains associated with the correct task.
+- Text-field changes to task details are saved when focus leaves the input, and title shortcuts also apply when editing an existing task.
 - The specified basic Markdown content can be entered and reopened without being lost.
 - Completing a task from the list animates its completed style, checks its checkbox, plays a completion sound, and moves it below active tasks.
 - Tasks in the list are grouped by project, with tasks that have no project kept together.
@@ -31,6 +32,8 @@
 - Deleting a project moves its tasks to Inbox while preserving their notes and focus-session history.
 - Tasks and each project's selected view are preserved after closing and reopening the application.
 - Creating a task with a recognized title shortcut applies it to metadata and
+  removes the shortcut from the saved title; ordinary title words remain.
+- Editing a task title with a recognized shortcut applies it to metadata and
   removes the shortcut from the saved title; ordinary title words remain.
 
 ## Confirmed Decisions

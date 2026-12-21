@@ -216,6 +216,11 @@ void main() {
     expect(find.text('Save note'), findsNothing);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
+    expect(find.text('Unsaved changes'), findsOneWidget);
+    expect((await taskRepository.getTask(task.id))?.note, '');
+
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pumpAndSettle();
     expect(find.text('Saved automatically'), findsOneWidget);
     expect((await taskRepository.getTask(task.id))?.note, noteMarkdown);
 
@@ -773,6 +778,126 @@ void main() {
     expect(task.projectId, project.id);
     expect(task.projectName, project.name);
     expect(task.projectSectionId, defaultSection.id);
+  });
+
+  testWidgets(
+    'editing a task title saves on focus loss and applies shortcuts',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final taskRepository = _MemoryTaskStore();
+      final project = await taskRepository.createProject(
+        name: 'product launch',
+      );
+      final task = await taskRepository.createTask(title: 'Initial title');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, find.text('Initial title'));
+      await tester.tap(find.text('Initial title').first);
+      await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+      final titleField = find.byKey(const Key('task-title-field'));
+      await tester.enterText(titleField, 'Review roadmap');
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(taskRepository.tasks.single.title, 'Initial title');
+
+      await tester.tap(find.text('TASK DETAILS'));
+      await tester.pumpAndSettle();
+      expect(taskRepository.tasks.single.title, 'Review roadmap');
+
+      await tester.enterText(
+        titleField,
+        'Review roadmap Tomorrow p1 #product_launch',
+      );
+      await tester.tap(find.byKey(const Key('task-details-close')));
+      await tester.pumpAndSettle();
+
+      final updatedTask = taskRepository.tasks.single;
+      final tomorrow = DateTime.now().add(const Duration(days: 1));
+      expect(updatedTask.id, task.id);
+      expect(updatedTask.title, 'Review roadmap');
+      expect(
+        updatedTask.dueDate,
+        DateTime(tomorrow.year, tomorrow.month, tomorrow.day),
+      );
+      expect(updatedTask.priority, TaskPriority.high);
+      expect(updatedTask.projectId, project.id);
+      expect(find.byKey(const Key('save-task-title-button')), findsNothing);
+    },
+  );
+
+  testWidgets('editing a task title shows live shortcut feedback', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    await taskRepository.createProject(name: 'product launch');
+    await taskRepository.createTask(title: 'Initial title');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Initial title'));
+    await tester.tap(find.text('Initial title').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-title-field')));
+
+    final titleField = find.byKey(const Key('task-title-field'));
+    await tester.enterText(
+      titleField,
+      'Plan release tomorrow p1 #product_launch',
+    );
+    await tester.pump();
+
+    final badges = find.byKey(const Key('task-title-shortcut-badges'));
+    expect(badges, findsOneWidget);
+    expect(
+      find.descendant(of: badges, matching: find.text('Tomorrow')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: badges, matching: find.text('High')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: badges, matching: find.text('product launch')),
+      findsOneWidget,
+    );
+
+    final editableText = tester.widget<EditableText>(
+      find.descendant(of: titleField, matching: find.byType(EditableText)),
+    );
+    final renderedTitle = editableText.controller.buildTextSpan(
+      context: tester.element(titleField),
+      style: editableText.style,
+      withComposing: false,
+    );
+    final highlightedTokens = renderedTitle.children!
+        .whereType<TextSpan>()
+        .where((span) => span.style?.backgroundColor != null)
+        .map((span) => span.text)
+        .toList();
+    expect(
+      highlightedTokens,
+      containsAll(['tomorrow', 'p1', '#product_launch']),
+    );
   });
 
   testWidgets('highlights detected shortcuts and shows live badges', (
@@ -1410,6 +1535,7 @@ void main() {
       find.byKey(const Key('task-note-field')),
       'Unsaved note',
     );
+    FocusManager.instance.primaryFocus?.unfocus();
     await _pumpUntil(
       tester,
       find.textContaining('Your changes could not be saved'),
@@ -1460,21 +1586,25 @@ void main() {
       find.byKey(const Key('task-project-field')),
       'Launch',
     );
+    await tester.tap(find.byKey(const Key('task-tags-field')));
     await tester.enterText(
       find.byKey(const Key('task-tags-field')),
       'Work, UI',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('save-task-metadata-button')),
-      100,
-      scrollable: _taskDetailsScrollable(),
-    );
-    await tester.tap(find.byKey(const Key('save-task-metadata-button')));
-    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
 
+    final partiallySavedTask = taskRepository.tasks.single;
+    expect(partiallySavedTask.projectName, 'Launch');
+    expect(partiallySavedTask.tags, isEmpty);
+
+    await tester.tap(find.text('Schedule and organization'));
+    await tester.pumpAndSettle();
     final savedTask = taskRepository.tasks.single;
     expect(savedTask.projectName, 'Launch');
     expect(savedTask.tags, ['Work', 'UI']);
+    expect(find.byKey(const Key('save-task-title-button')), findsNothing);
+    expect(find.byKey(const Key('save-task-metadata-button')), findsNothing);
     await tester.scrollUntilVisible(
       find.byKey(const Key('task-due-date-button')),
       100,
