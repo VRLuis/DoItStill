@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 
 class MarkdownNotePreview extends StatelessWidget {
-  const MarkdownNotePreview({required this.markdown, super.key});
+  const MarkdownNotePreview({
+    required this.markdown,
+    this.onToggleChecklist,
+    super.key,
+  });
 
   final String markdown;
+  final ValueChanged<int>? onToggleChecklist;
 
   @override
   Widget build(BuildContext context) {
@@ -39,34 +44,99 @@ class MarkdownNotePreview extends StatelessWidget {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
               color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: BorderRadius.circular(8),
             ),
             child: SelectableText(
               codeLines.join('\n'),
-              style: const TextStyle(fontFamily: 'monospace'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(fontFamily: 'monospace', height: 1.55),
             ),
           ),
         );
         continue;
       }
 
+      final headingMatch = _headingPattern.firstMatch(line);
+      if (headingMatch != null) {
+        final fontSize = switch (headingMatch.group(1)!.length) {
+          1 => 26.0,
+          2 => 21.0,
+          3 => 18.0,
+          _ => 16.0,
+        };
+        blocks.add(
+          Text.rich(
+            _inlineMarkdown(context, headingMatch.group(2)!),
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontSize: fontSize, fontWeight: FontWeight.w700),
+          ),
+        );
+        index++;
+        continue;
+      }
+
       final checklistMatch = _checklistPattern.firstMatch(line);
       if (checklistMatch != null) {
+        final checklistLineIndex = index;
         final isChecked = checklistMatch.group(1)!.toLowerCase() == 'x';
         blocks.add(
           Row(
             key: ValueKey('markdown-checklist-item-$index'),
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Checkbox(value: isChecked, onChanged: null),
+              Semantics(
+                label: 'Checklist item: ${checklistMatch.group(2)}',
+                child: Checkbox(
+                  value: isChecked,
+                  onChanged: onToggleChecklist == null
+                      ? null
+                      : (_) => onToggleChecklist!(checklistLineIndex),
+                ),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 12),
-                  child: Text.rich(_inlineMarkdown(checklistMatch.group(2)!)),
+                  child: Text.rich(
+                    _inlineMarkdown(context, checklistMatch.group(2)!),
+                    style: isChecked
+                        ? TextStyle(
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
+                            decoration: TextDecoration.lineThrough,
+                          )
+                        : null,
+                  ),
                 ),
               ),
             ],
+          ),
+        );
+        index++;
+        continue;
+      }
+
+      final bulletMatch = _bulletListPattern.firstMatch(line);
+      if (bulletMatch != null) {
+        blocks.add(
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Row(
+              key: ValueKey('markdown-bullet-item-$index'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 8, right: 10),
+                  child: Icon(Icons.circle, size: 5),
+                ),
+                Expanded(
+                  child: Text.rich(
+                    _inlineMarkdown(context, bulletMatch.group(1)!),
+                  ),
+                ),
+              ],
+            ),
           ),
         );
         index++;
@@ -78,11 +148,13 @@ class MarkdownNotePreview extends StatelessWidget {
       while (index < lines.length &&
           lines[index].trim().isNotEmpty &&
           !_isCodeFence(lines[index]) &&
-          !_checklistPattern.hasMatch(lines[index])) {
+          !_headingPattern.hasMatch(lines[index]) &&
+          !_checklistPattern.hasMatch(lines[index]) &&
+          !_bulletListPattern.hasMatch(lines[index])) {
         paragraphLines.add(lines[index].trim());
         index++;
       }
-      blocks.add(Text.rich(_inlineMarkdown(paragraphLines.join(' '))));
+      blocks.add(Text.rich(_inlineMarkdown(context, paragraphLines.join(' '))));
     }
 
     return Column(
@@ -98,22 +170,70 @@ class MarkdownNotePreview extends StatelessWidget {
 
   static final _checklistPattern = RegExp(r'^\s*[-*+]\s+\[([ xX])\]\s+(.*)$');
 
+  static final _headingPattern = RegExp(r'^\s{0,3}(#{1,6})\s+(.+)$');
+
+  static final _bulletListPattern = RegExp(r'^\s*[-*+]\s+(?!\[[ xX]\]\s)(.*)$');
+
   static bool _isCodeFence(String line) => line.trimLeft().startsWith('```');
 
-  static TextSpan _inlineMarkdown(String text) {
+  static TextSpan _inlineMarkdown(BuildContext context, String text) {
     final spans = <InlineSpan>[];
-    final matches = RegExp(r'\*\*(.+?)\*\*').allMatches(text);
+    final colorScheme = Theme.of(context).colorScheme;
+    final matches = RegExp(
+      r'\*\*(.+?)\*\*|\*([^*]+?)\*|`([^`]+)`|\[\[([^\]]+)\]\]|(#[A-Za-z0-9_-]+)',
+    ).allMatches(text);
     var offset = 0;
     for (final match in matches) {
       if (match.start > offset) {
         spans.add(TextSpan(text: text.substring(offset, match.start)));
       }
-      spans.add(
-        TextSpan(
-          text: match.group(1),
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      );
+      if (match.group(1) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(1),
+            style: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (match.group(2) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(2),
+            style: const TextStyle(fontStyle: FontStyle.italic),
+          ),
+        );
+      } else if (match.group(3) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(3),
+            style: TextStyle(
+              fontFamily: 'monospace',
+              color: colorScheme.onSurface,
+              backgroundColor: colorScheme.surfaceContainerHighest,
+            ),
+          ),
+        );
+      } else if (match.group(4) != null) {
+        spans.add(
+          TextSpan(
+            text: match.group(4),
+            style: TextStyle(
+              color: colorScheme.primary,
+              fontWeight: FontWeight.w600,
+              decoration: TextDecoration.underline,
+            ),
+          ),
+        );
+      } else {
+        spans.add(
+          TextSpan(
+            text: match.group(5),
+            style: TextStyle(
+              color: colorScheme.secondary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        );
+      }
       offset = match.end;
     }
     if (offset < text.length || spans.isEmpty) {

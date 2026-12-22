@@ -247,6 +247,10 @@ abstract interface class TaskStore {
   Future<void> deleteTask(String taskId);
 }
 
+abstract interface class TaskDocumentLocationProvider {
+  String? taskDocumentLocation(String taskId);
+}
+
 class TaskRepository implements TaskStore {
   TaskRepository({
     required LocalDatabase localDatabase,

@@ -1702,6 +1702,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
     return TaskDetailsPane(
       task: selectedTask,
+      taskDocumentLocation: selectedTask == null
+          ? null
+          : _taskDocumentLocation(selectedTask.id),
       statuses: _statuses,
       titleController: _titleController,
       titleFocusNode: _titleFocusNode,
@@ -1784,6 +1787,16 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         onDialogChanged,
       ),
     );
+  }
+
+  String? _taskDocumentLocation(String taskId) {
+    final taskStore = widget.taskRepository;
+    if (taskStore is TaskDocumentLocationProvider) {
+      return (taskStore as TaskDocumentLocationProvider).taskDocumentLocation(
+        taskId,
+      );
+    }
+    return null;
   }
 
   Future<void> _runAndRefreshDialog(

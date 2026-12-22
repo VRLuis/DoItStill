@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 import 'markdown_task_codec.dart';
 import 'task_repository.dart';
 
-class MarkdownTaskStore implements TaskStore {
+class MarkdownTaskStore implements TaskStore, TaskDocumentLocationProvider {
   factory MarkdownTaskStore({
     required Directory vaultDirectory,
     MarkdownTaskCodec codec = const MarkdownTaskCodec(),
@@ -29,6 +29,7 @@ class MarkdownTaskStore implements TaskStore {
   final Random _random = Random.secure();
   final Map<String, String> _observedTaskContents = {};
   final Map<String, String> _observedProjectContents = {};
+  final Map<String, String> _knownTaskPaths = {};
   _MarkdownVaultSnapshot? _cachedSnapshot;
 
   Directory get _tasksDirectory =>
@@ -110,6 +111,9 @@ class MarkdownTaskStore implements TaskStore {
           (entry) => MapEntry(entry.key, entry.value.sourceContent),
         ),
       );
+    _knownTaskPaths
+      ..clear()
+      ..addAll(snapshot.taskPaths);
     _observedProjectContents
       ..clear()
       ..addEntries(
@@ -117,6 +121,14 @@ class MarkdownTaskStore implements TaskStore {
           (entry) => MapEntry(entry.key, entry.value.sourceContent),
         ),
       );
+  }
+
+  @override
+  String? taskDocumentLocation(String taskId) {
+    final path = _knownTaskPaths[taskId];
+    return path == null
+        ? null
+        : p.relative(path, from: _vaultDirectory.path).replaceAll('\\', '/');
   }
 
   @override
@@ -432,7 +444,7 @@ class MarkdownTaskStore implements TaskStore {
       projectSectionId: section?.id,
       projectSectionName: section?.name,
     );
-    final taskPath = _taskPath(task.title, task.id);
+    final taskPath = await _taskPath(task.title);
     if (await File(taskPath).exists()) {
       throw StateError('A Markdown file already exists for this task.');
     }
@@ -741,7 +753,7 @@ class MarkdownTaskStore implements TaskStore {
     bool renameFile = false,
   }) async {
     final targetPath = renameFile
-        ? _taskPath(task.title, task.id)
+        ? await _taskPath(task.title, existingPath: existingPath)
         : existingPath;
     if (expectedContent == null) {
       if (await File(targetPath).exists()) {
@@ -763,6 +775,7 @@ class MarkdownTaskStore implements TaskStore {
       await File(existingPath).delete();
     }
     _observedTaskContents[task.id] = content;
+    _knownTaskPaths[task.id] = targetPath;
     _cachedSnapshot = null;
   }
 
@@ -805,6 +818,7 @@ class MarkdownTaskStore implements TaskStore {
     await File(path).delete();
     if (isTask) {
       _observedTaskContents.remove(recordId);
+      _knownTaskPaths.remove(recordId);
     } else {
       _observedProjectContents.remove(recordId);
     }
@@ -956,8 +970,19 @@ class MarkdownTaskStore implements TaskStore {
         '${hex.substring(20)}';
   }
 
-  String _taskPath(String title, String id) =>
-      p.join(_tasksDirectory.path, '${_slug(title)}-$id.md');
+  Future<String> _taskPath(String title, {String? existingPath}) async {
+    final slug = _slug(title);
+    for (var suffix = 1; ; suffix++) {
+      final fileName = suffix == 1 ? '$slug.md' : '$slug-$suffix.md';
+      final path = p.join(_tasksDirectory.path, fileName);
+      if (existingPath != null && p.equals(path, existingPath)) {
+        return path;
+      }
+      if (!await File(path).exists()) {
+        return path;
+      }
+    }
+  }
 
   String _projectPath(String name, String id) =>
       p.join(_projectsDirectory.path, '${_slug(name)}-$id.md');

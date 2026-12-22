@@ -49,4 +49,40 @@ void main() {
 
     expect(find.text('Nothing to preview yet.'), findsOneWidget);
   });
+
+  testWidgets('renders headings, bullets, and inline Markdown styles', (
+    tester,
+  ) async {
+    const markdown =
+        '# Focus notes\n- Keep *small* changes in [[Tasks]] with `clear.md` #work';
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: MarkdownNotePreview(markdown: markdown)),
+      ),
+    );
+
+    expect(find.text('Focus notes'), findsOneWidget);
+    final bullet = find.byKey(const ValueKey('markdown-bullet-item-1'));
+    expect(bullet, findsOneWidget);
+    final bulletText = tester.widget<Text>(
+      find.descendant(of: bullet, matching: find.byType(Text)),
+    );
+    final textSpan = bulletText.textSpan! as TextSpan;
+    expect(
+      textSpan.toPlainText(),
+      'Keep small changes in Tasks with clear.md #work',
+    );
+    final inlineStyles = textSpan.children!.whereType<TextSpan>();
+    expect(
+      inlineStyles.any((span) => span.style?.fontStyle == FontStyle.italic),
+      isTrue,
+    );
+    expect(
+      inlineStyles.any(
+        (span) => span.style?.decoration == TextDecoration.underline,
+      ),
+      isTrue,
+    );
+  });
 }

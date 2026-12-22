@@ -33,6 +33,18 @@ void main() {
       priority: TaskPriority.high,
       dueDate: DateTime(2026, 12, 25, 16),
     );
+    expect(task.title, 'Review the release build');
+    expect(
+      store.taskDocumentLocation(task.id),
+      'Tasks/review-the-release-build.md',
+    );
+    final createdFile = File(
+      p.join(vaultDirectory.path, store.taskDocumentLocation(task.id)!),
+    );
+    expect(
+      await createdFile.readAsString(),
+      startsWith('- [ ] Review the release build\nid:: ${task.id}\n'),
+    );
     final reminderAt = DateTime(2026, 12, 21, 14, 30);
     await store.updateTask(
       task.id,
@@ -69,6 +81,10 @@ void main() {
     );
     final renamed = (await store.getTask(task.id))!;
     expect(renamed.title, 'Review the final release build');
+    expect(
+      store.taskDocumentLocation(task.id),
+      'Tasks/review-the-final-release-build.md',
+    );
     expect(renamed.priority, TaskPriority.medium);
     expect(renamed.dueDate, isNull);
     expect(renamed.reminderAt, isNull);
@@ -77,15 +93,57 @@ void main() {
           .listSync()
           .whereType<File>()
           .map((file) => p.basename(file.path)),
-      contains('review-the-final-release-build-${task.id}.md'),
+      contains('review-the-final-release-build.md'),
     );
 
     await store.deleteTask(task.id);
     expect(await store.getTasks(includeArchived: true), isEmpty);
+    expect(store.taskDocumentLocation(task.id), isNull);
     await expectLater(
       store.deleteTask(task.id),
       throwsA(isA<TaskNotFoundException>()),
     );
+  });
+
+  test(
+    'disambiguates tasks with identical titles using numeric suffixes',
+    () async {
+      final first = await store.createTask(title: 'Same title');
+      final second = await store.createTask(title: 'Same title');
+
+      expect(first.title, 'Same title');
+      expect(second.title, 'Same title');
+      expect(store.taskDocumentLocation(first.id), 'Tasks/same-title.md');
+      expect(store.taskDocumentLocation(second.id), 'Tasks/same-title-2.md');
+    },
+  );
+
+  test(
+    'uses a numeric suffix when renaming to an existing task title',
+    () async {
+      final first = await store.createTask(title: 'First task');
+      final second = await store.createTask(title: 'Second task');
+
+      await store.updateTask(second.id, title: first.title);
+
+      expect(store.taskDocumentLocation(first.id), 'Tasks/first-task.md');
+      expect(store.taskDocumentLocation(second.id), 'Tasks/first-task-2.md');
+      expect((await store.getTask(second.id))!.title, first.title);
+    },
+  );
+
+  test('tracks task paths after an external file move and refresh', () async {
+    final task = await store.createTask(title: 'Task location');
+    final currentLocation = store.taskDocumentLocation(task.id)!;
+    final source = File(p.join(vaultDirectory.path, currentLocation));
+    final destination = File(
+      p.join(vaultDirectory.path, 'Tasks', 'moved-task-file.md'),
+    );
+
+    await source.rename(destination.path);
+    await store.refresh();
+
+    expect(store.taskDocumentLocation(task.id), 'Tasks/moved-task-file.md');
   });
 
   test(
@@ -167,11 +225,7 @@ void main() {
 
   test('reads moved and externally edited files after a new scan', () async {
     final task = await store.createTask(title: 'Move me');
-    final originalPath = p.join(
-      vaultDirectory.path,
-      'Tasks',
-      'move-me-${task.id}.md',
-    );
+    final originalPath = p.join(vaultDirectory.path, 'Tasks', 'move-me.md');
     final movedPath = p.join(
       vaultDirectory.path,
       'Tasks',
@@ -198,7 +252,7 @@ void main() {
     final appRenamedPath = p.join(
       vaultDirectory.path,
       'Tasks',
-      'renamed-in-app-${task.id}.md',
+      'renamed-in-app.md',
     );
     expect(await File(appRenamedPath).exists(), isTrue);
     expect((await reopenedStore.getTask(task.id))?.id, task.id);
@@ -209,11 +263,7 @@ void main() {
     () async {
       final task = await store.createTask(title: 'Conflict candidate');
       final taskFile = File(
-        p.join(
-          vaultDirectory.path,
-          'Tasks',
-          'conflict-candidate-${task.id}.md',
-        ),
+        p.join(vaultDirectory.path, 'Tasks', 'conflict-candidate.md'),
       );
       expect((await store.getTask(task.id))?.title, task.title);
       final externalContent = (await taskFile.readAsString()).replaceFirst(
@@ -303,50 +353,45 @@ void main() {
       final task = await store.createTask(title: 'Duplicate identity');
       final taskFile = File(p.join(tasksDirectory.path, 'duplicate-copy.md'));
       final original = File(
-        p.join(tasksDirectory.path, 'duplicate-identity-${task.id}.md'),
+        p.join(tasksDirectory.path, 'duplicate-identity.md'),
       );
       await taskFile.writeAsString(await original.readAsString());
       await expectLater(store.refresh(), throwsFormatException);
     },
   );
 
-  test(
-    'rejects project and task path collisions without overwriting content',
-    () async {
-      final first = await store.createTask(title: 'First task');
-      final otherTask = await store.createTask(title: 'Existing destination');
-      final existingPath = File(
-        p.join(
-          vaultDirectory.path,
-          'Tasks',
-          'existing-destination-${otherTask.id}.md',
-        ),
-      );
-      final collisionPath = File(
-        p.join(vaultDirectory.path, 'Tasks', 'blocked-${first.id}.md'),
-      );
-      await existingPath.rename(collisionPath.path);
-      final collisionContent = await collisionPath.readAsString();
-      final originalPath = File(
-        p.join(vaultDirectory.path, 'Tasks', 'first-task-${first.id}.md'),
-      );
-      final originalContent = await originalPath.readAsString();
+  test('avoids task path collisions without overwriting content', () async {
+    final first = await store.createTask(title: 'First task');
+    final otherTask = await store.createTask(title: 'Existing destination');
+    final existingPath = File(
+      p.join(vaultDirectory.path, 'Tasks', 'existing-destination.md'),
+    );
+    final collisionPath = File(
+      p.join(vaultDirectory.path, 'Tasks', 'blocked.md'),
+    );
+    await existingPath.rename(collisionPath.path);
+    final collisionContent = await collisionPath.readAsString();
+    final originalPath = File(
+      p.join(vaultDirectory.path, 'Tasks', 'first-task.md'),
+    );
 
-      await expectLater(
-        store.updateTask(first.id, title: 'Blocked'),
-        throwsA(isA<StateError>()),
-      );
-      expect(await collisionPath.readAsString(), collisionContent);
-      expect(await originalPath.readAsString(), originalContent);
+    await store.updateTask(first.id, title: 'Blocked');
+    expect(await collisionPath.readAsString(), collisionContent);
+    expect(await originalPath.exists(), isFalse);
+    expect(store.taskDocumentLocation(first.id), 'Tasks/blocked-2.md');
+    expect(
+      await File(p.join(vaultDirectory.path, 'Tasks', 'blocked-2.md'))
+          .readAsString(),
+      contains('id:: ${first.id}'),
+    );
 
-      final project = await store.createProject(name: 'Unique project');
-      await expectLater(
-        store.createProject(name: 'unique project'),
-        throwsA(isA<StateError>()),
-      );
-      expect((await store.getProjects()).single.id, project.id);
-    },
-  );
+    final project = await store.createProject(name: 'Unique project');
+    await expectLater(
+      store.createProject(name: 'unique project'),
+      throwsA(isA<StateError>()),
+    );
+    expect((await store.getProjects()).single.id, project.id);
+  });
 
   test(
     'reports duplicate project identities instead of merging files',

@@ -12,6 +12,83 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'Markdown task editor provides split, preview and formatting views',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final taskRepository = _MemoryTaskStore();
+      await taskRepository.createTask(title: 'Markdown editor task');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, find.text('Markdown editor task'));
+      await tester.tap(find.text('Markdown editor task').first);
+      await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Split'), findsOneWidget);
+      expect(find.byKey(const Key('note-markdown-preview')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('task-note-field')),
+        '# Markdown editor preview\n- [ ] Preview checkbox\nA **focused** note.',
+      );
+      await tester.pump();
+      final previewCheckbox = find.descendant(
+        of: find.byKey(const Key('markdown-checklist-item-1')),
+        matching: find.byType(Checkbox),
+      );
+      await tester.ensureVisible(previewCheckbox);
+      await tester.pumpAndSettle();
+      await tester.tap(previewCheckbox);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('task-note-field')))
+            .controller!
+            .text,
+        contains('- [x] Preview checkbox'),
+      );
+      await tester.ensureVisible(find.text('Preview'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-note-field')), findsNothing);
+      expect(find.text('Markdown editor preview'), findsOneWidget);
+
+      await tester.tap(find.text('Write'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task-note-field')),
+        'focused',
+      );
+      tester
+          .widget<TextField>(find.byKey(const Key('task-note-field')))
+          .controller!
+          .selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 7,
+      );
+      await tester.tap(find.byKey(const Key('note-format-bold')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('task-note-field')))
+            .controller!
+            .text,
+        '**focused**',
+      );
+    },
+  );
+
   testWidgets('header timer follows the active session and toggles pause', (
     tester,
   ) async {
@@ -310,7 +387,7 @@ void main() {
       noteMarkdown,
     );
     await tester.pump();
-    expect(find.text('Preview'), findsNothing);
+    expect(find.text('Preview'), findsOneWidget);
     expect(find.text('Save note'), findsNothing);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();

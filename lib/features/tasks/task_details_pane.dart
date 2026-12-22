@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../sessions/session_repository.dart';
+import 'markdown_note_editor_view.dart';
 import 'task_repository.dart';
 import 'task_title_shortcut_badge.dart';
 import 'task_title_shortcut_parser.dart';
@@ -10,6 +11,7 @@ enum TaskEditorAction { archive, delete }
 class TaskDetailsPane extends StatelessWidget {
   const TaskDetailsPane({
     required this.task,
+    this.taskDocumentLocation,
     required this.statuses,
     required this.titleController,
     required this.titleFocusNode,
@@ -39,6 +41,7 @@ class TaskDetailsPane extends StatelessWidget {
   });
 
   final TaskRecord? task;
+  final String? taskDocumentLocation;
   final List<TaskStatus> statuses;
   final TextEditingController titleController;
   final FocusNode titleFocusNode;
@@ -119,97 +122,94 @@ class TaskDetailsPane extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return Container(
       key: const Key('task-editor-header'),
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
       decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colorScheme.outlineVariant),
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  color: colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Icon(
-                  Icons.description_outlined,
-                  size: 18,
-                  color: colorScheme.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'TASK NOTE',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 520;
+              return Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.description_outlined,
+                      size: 18,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      taskDocumentLocation ?? 'Markdown task',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    Text(
-                      'Edit the title and add context',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-              PopupMenuButton<TaskEditorAction>(
-                key: const Key('task-actions-menu'),
-                tooltip: 'Task actions',
-                onSelected: onTaskAction,
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: TaskEditorAction.archive,
-                    child: Row(
-                      children: [
-                        Icon(
-                          selectedTask.isArchived
-                              ? Icons.unarchive_outlined
-                              : Icons.archive_outlined,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            selectedTask.isArchived
-                                ? 'Restore task'
-                                : 'Archive task',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
-                  const PopupMenuItem(
-                    value: TaskEditorAction.delete,
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_outline),
-                        SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Delete permanently',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                  if (!compact) const SizedBox(width: 8),
+                  _buildSyncIndicator(context, compact: compact),
+                  PopupMenuButton<TaskEditorAction>(
+                    key: const Key('task-actions-menu'),
+                    tooltip: 'Task actions',
+                    onSelected: onTaskAction,
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: TaskEditorAction.archive,
+                        child: Row(
+                          children: [
+                            Icon(
+                              selectedTask.isArchived
+                                  ? Icons.unarchive_outlined
+                                  : Icons.archive_outlined,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                selectedTask.isArchived
+                                    ? 'Restore task'
+                                    : 'Archive task',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                      const PopupMenuItem(
+                        value: TaskEditorAction.delete,
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Delete permanently',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-              ),
-            ],
+              );
+            },
           ),
           const SizedBox(height: 12),
           TextField(
@@ -219,8 +219,11 @@ class TaskDetailsPane extends StatelessWidget {
             style: Theme.of(context).textTheme.headlineSmall
                 ?.copyWith(fontWeight: FontWeight.w700),
             decoration: const InputDecoration(
-              labelText: 'Task title',
-              floatingLabelBehavior: FloatingLabelBehavior.always,
+              hintText: 'Untitled task',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
             ),
             textInputAction: TextInputAction.done,
             onChanged: (_) => onTaskFieldsChanged(),
@@ -239,6 +242,65 @@ class TaskDetailsPane extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildSyncIndicator(BuildContext context, {required bool compact}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isSynced = noteSaveStatus == 'Saved automatically';
+    final label = hasNoteSaveError
+        ? 'Save error'
+        : noteSaveStatus == 'Saving…'
+        ? 'Saving'
+        : isSynced
+        ? 'Vault synced'
+        : 'Unsaved';
+    final foreground = hasNoteSaveError
+        ? colorScheme.onErrorContainer
+        : isSynced
+        ? colorScheme.tertiary
+        : colorScheme.onPrimaryContainer;
+    final background = hasNoteSaveError
+        ? colorScheme.errorContainer
+        : isSynced
+        ? colorScheme.tertiaryContainer
+        : colorScheme.primaryContainer;
+    final icon = hasNoteSaveError
+        ? Icons.error_outline
+        : isSynced
+        ? Icons.cloud_done_outlined
+        : noteSaveStatus == 'Saving…'
+        ? Icons.sync_rounded
+        : Icons.cloud_upload_outlined;
+
+    return Tooltip(
+      message: noteSaveStatus,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 7 : 8,
+          vertical: compact ? 7 : 5,
+        ),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: compact
+            ? Icon(icon, size: 16, color: foreground)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: foreground),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
       ),
     );
   }
@@ -421,124 +483,13 @@ class TaskDetailsPane extends StatelessWidget {
     );
   }
 
-  Widget _buildNoteBoard(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final editor = TextField(
-      key: const Key('task-note-field'),
-      controller: noteController,
-      focusNode: noteFocusNode,
-      onChanged: (_) => onNoteChanged(),
-      onTapOutside: (_) => noteFocusNode.unfocus(),
-      expands: true,
-      minLines: null,
-      maxLines: null,
-      textAlignVertical: TextAlignVertical.top,
-      keyboardType: TextInputType.multiline,
-      style: Theme.of(context).textTheme.bodyLarge?.copyWith(height: 1.6),
-      decoration: const InputDecoration(
-        border: InputBorder.none,
-        hintText: 'Write Markdown notes for this task…',
-        contentPadding: EdgeInsets.zero,
-      ),
-    );
-    final notesHeading = Wrap(
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      children: [
-        Icon(
-          Icons.sticky_note_2_outlined,
-          color: colorScheme.primary,
-          size: 20,
-        ),
-        Text(
-          'Notes',
-          style: Theme.of(context).textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
-      ],
-    );
-    final markdownBadge = Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        'Markdown',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: colorScheme.onSurfaceVariant,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-    final saveStatus = Text(
-      noteSaveStatus,
-      key: const Key('note-save-status'),
-      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-        color: hasNoteSaveError
-            ? colorScheme.error
-            : colorScheme.onSurfaceVariant,
-      ),
-    );
-
-    return Container(
-      key: const Key('task-note-canvas'),
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(
-              alpha: Theme.of(context).brightness == Brightness.dark
-                  ? 0.12
-                  : 0.035,
-            ),
-            blurRadius: 3,
-            offset: const Offset(0, 1),
-          ),
-        ],
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                if (constraints.maxWidth >= 520) {
-                  return Row(
-                    children: [
-                      Expanded(child: notesHeading),
-                      markdownBadge,
-                      const SizedBox(width: 12),
-                      saveStatus,
-                    ],
-                  );
-                }
-                return Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 10,
-                  runSpacing: 8,
-                  children: [notesHeading, markdownBadge, saveStatus],
-                );
-              },
-            ),
-          ),
-          Divider(height: 1, color: colorScheme.outlineVariant),
-          LayoutBuilder(
-            builder: (context, constraints) => SizedBox(
-              height: constraints.maxWidth >= 760 ? 400 : 280,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-                child: editor,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildNoteBoard(BuildContext context) => MarkdownNoteEditorView(
+    controller: noteController,
+    focusNode: noteFocusNode,
+    noteSaveStatus: noteSaveStatus,
+    hasNoteSaveError: hasNoteSaveError,
+    onChanged: onNoteChanged,
+  );
 
   Widget _buildSessionHistory(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
