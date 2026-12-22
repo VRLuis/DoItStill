@@ -52,7 +52,7 @@ void main() {
     'completes countdown at its target and reconciles it only once',
     () async {
       final session = await coordinator.startSession(
-        taskId: 1,
+        taskId: 'task-1',
         taskTitle: 'Timed task',
         mode: SessionMode.countdown,
         targetSeconds: 10,
@@ -77,7 +77,7 @@ void main() {
     'paused timers do not elapse; stopwatch sessions never expire',
     () async {
       final timed = await coordinator.startSession(
-        taskId: 2,
+        taskId: 'task-2',
         taskTitle: 'Paused task',
         mode: SessionMode.countdown,
         targetSeconds: 10,
@@ -96,7 +96,7 @@ void main() {
       );
 
       final stopwatch = await coordinator.startSession(
-        taskId: 2,
+        taskId: 'task-2',
         taskTitle: 'Untimed task',
         mode: SessionMode.stopwatch,
       );
@@ -115,7 +115,7 @@ void main() {
         completedWorkSessions++
       ) {
         final work = await coordinator.startSession(
-          taskId: 3,
+          taskId: 'task-3',
           taskTitle: 'Focus task',
           mode: SessionMode.pomodoroWork,
         );
@@ -133,7 +133,7 @@ void main() {
       }
 
       final longBreak = await coordinator.startSession(
-        taskId: 3,
+        taskId: 'task-3',
         taskTitle: 'Focus task',
         mode: SessionMode.longBreak,
       );
@@ -150,7 +150,7 @@ void main() {
   test('reconciles an expired running session after database reopen', () async {
     final started = now;
     final session = await coordinator.startSession(
-      taskId: 4,
+      taskId: 'task-4',
       taskTitle: 'Recovered task',
       mode: SessionMode.countdown,
       targetSeconds: 60,
@@ -167,6 +167,6 @@ void main() {
       started.add(const Duration(seconds: 60)),
     );
     expect(await coordinator.reconcileOnLaunch(), isNull);
-    expect((await coordinator.getSessionsForTask(4)), hasLength(1));
+    expect((await coordinator.getSessionsForTask('task-4')), hasLength(1));
   });
 }

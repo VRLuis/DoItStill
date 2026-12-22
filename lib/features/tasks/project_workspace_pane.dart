@@ -24,6 +24,7 @@ class ProjectWorkspacePane extends StatelessWidget {
     required this.onCreateProject,
     required this.onDeleteProject,
     required this.onRetryLoad,
+    required this.onRefresh,
     super.key,
   });
 
@@ -41,6 +42,7 @@ class ProjectWorkspacePane extends StatelessWidget {
   final ValueChanged<String> onCreateProject;
   final ValueChanged<ProjectRecord> onDeleteProject;
   final VoidCallback onRetryLoad;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -81,6 +83,12 @@ class ProjectWorkspacePane extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              IconButton(
+                key: const Key('project-refresh-button'),
+                tooltip: 'Refresh vault',
+                onPressed: isLoading ? null : onRefresh,
+                icon: const Icon(Icons.refresh_rounded),
               ),
               SegmentedButton<ProjectViewMode>(
                 showSelectedIcon: false,
@@ -169,6 +177,12 @@ class ProjectWorkspacePane extends StatelessWidget {
                     ),
                   ],
                 ),
+              ),
+              IconButton(
+                key: const Key('project-refresh-button'),
+                tooltip: 'Refresh vault',
+                onPressed: isLoading ? null : onRefresh,
+                icon: const Icon(Icons.refresh_rounded),
               ),
               FilledButton.icon(
                 key: const Key('projects-create-button'),
@@ -434,10 +448,10 @@ class ProjectKanbanBoard extends StatelessWidget {
   final ProjectRecord project;
   final List<ProjectSectionRecord> sections;
   final List<TaskRecord> tasks;
-  final int? selectedTaskId;
+  final String? selectedTaskId;
   final ValueChanged<String> onCreateSection;
   final Future<void> Function(ProjectSectionRecord, String) onRenameSection;
-  final Future<void> Function(ProjectSectionRecord, int?) onDeleteSection;
+  final Future<void> Function(ProjectSectionRecord, String?) onDeleteSection;
   final ValueChanged<ProjectSectionRecord> onCreateTask;
   final ValueChanged<TaskRecord> onTaskSelected;
   final void Function(TaskRecord, bool) onTaskCompletionChanged;
@@ -911,7 +925,7 @@ class ProjectKanbanBoard extends StatelessWidget {
       return;
     }
 
-    var destinationSectionId = otherSections.isEmpty
+    String? destinationSectionId = otherSections.isEmpty
         ? null
         : otherSections.first.id;
     final confirmed = await showDialog<bool>(
@@ -931,7 +945,7 @@ class ProjectKanbanBoard extends StatelessWidget {
               ),
               if (sectionTasks.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                DropdownButtonFormField<int>(
+                DropdownButtonFormField<String>(
                   key: Key('project-section-move-target-${section.id}'),
                   initialValue: destinationSectionId,
                   isExpanded: true,

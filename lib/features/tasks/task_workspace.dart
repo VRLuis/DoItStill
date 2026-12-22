@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -62,9 +63,9 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   List<SessionRecord> _recentSessions = [];
   SessionRecord? _activeSession;
   SessionMode? _recommendedNextMode;
-  int? _selectedTaskId;
-  int? _selectedProjectId;
-  int? _pomodoroTaskId;
+  String? _selectedTaskId;
+  String? _selectedProjectId;
+  String? _pomodoroTaskId;
   SessionMode _selectedSessionMode = SessionMode.stopwatch;
   bool _includeArchived = false;
   bool _isLoading = true;
@@ -78,6 +79,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   bool _isNoteDirty = false;
   bool _areTaskDetailsDirty = false;
   bool _isSavingNote = false;
+  bool _isConfirmingVaultRefresh = false;
   String? _noteSaveError;
   StateSetter? _taskDetailsDialogSetState;
 
@@ -310,6 +312,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         await widget.sessionCoordinator.reconcileOnLaunch();
         _hasReconciledOnLaunch = true;
       }
+      await widget.taskRepository.refresh();
       final pomodoroSettings = await widget.sessionCoordinator.loadSettings();
       final projects = await widget.taskRepository.getProjects();
       final selectedProjectId =
@@ -384,7 +387,70 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         _loadError = error.userMessage;
       });
       showPersistenceError(context, error.userMessage);
+    } on TaskStoreConflictException catch (error) {
+      _setVaultLoadError(error.userMessage);
+    } on FileSystemException catch (error) {
+      _setVaultLoadError(
+        'The Markdown vault could not be accessed: ${error.message}',
+      );
+    } on FormatException catch (error) {
+      _setVaultLoadError(
+        'The Markdown vault contains invalid data: ${error.message}',
+      );
     }
+  }
+
+  void _setVaultLoadError(String message) {
+    if (!mounted) {
+      return;
+    }
+    setState(() {
+      _isLoading = false;
+      _loadError = message;
+    });
+    showPersistenceError(context, message);
+  }
+
+  Future<void> _refreshVault() async {
+    if (_isLoading) {
+      return;
+    }
+    if (_isNoteDirty || _areTaskDetailsDirty) {
+      _isConfirmingVaultRefresh = true;
+      bool? discardChanges;
+      try {
+        discardChanges = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Discard unsaved task changes?'),
+            content: const Text(
+              'Refreshing reloads tasks and notes from Markdown files. '
+              'Unsaved changes in DoRightNow will be discarded.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('vault-refresh-discard-button'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Discard and refresh'),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        _isConfirmingVaultRefresh = false;
+      }
+      if (discardChanges != true || !mounted) {
+        return;
+      }
+      _isNoteDirty = false;
+      _areTaskDetailsDirty = false;
+      _noteSaveError = null;
+    }
+    await _load();
   }
 
   Future<void> _runWrite(
@@ -401,12 +467,17 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       if (mounted) {
         showPersistenceError(context, error.userMessage);
       }
+    } on TaskStoreConflictException catch (error) {
+      _showVaultWriteError(error);
+    } on FileSystemException catch (error) {
+      _showVaultWriteError(error);
+    } on FormatException catch (error) {
+      _showVaultWriteError(error);
     } on TaskNotFoundException {
       _showMessage('That task is no longer available. Refresh and try again.');
       await _load();
     } on StateError catch (error) {
       _showMessage(error.message.toString());
-      await _load();
     } on ArgumentError catch (error) {
       _showMessage(error.message?.toString() ?? 'The value is not valid.');
     }
@@ -433,7 +504,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   void _handleTagsFocusChanged() => _saveTaskDetailsOnFocusLoss(_tagsFocusNode);
 
   void _saveTaskDetailsOnFocusLoss(FocusNode focusNode) {
-    if (focusNode.hasFocus) {
+    if (focusNode.hasFocus || _isConfirmingVaultRefresh) {
       return;
     }
     final taskId = _selectedTaskId;
@@ -453,7 +524,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     return _saveTaskDetails(taskId);
   }
 
-  Future<bool> _saveTaskDetails(int taskId) async {
+  Future<bool> _saveTaskDetails(String taskId) async {
     if (taskId != _selectedTaskId || !_areTaskDetailsDirty) {
       return true;
     }
@@ -517,7 +588,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
   }
 
   Future<bool> _persistTaskDetailsSnapshot(
-    int taskId, {
+    String taskId, {
     required String titleInput,
     required ParsedTaskTitle parsedTitle,
     required String projectInput,
@@ -558,10 +629,22 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     } on ArgumentError catch (error) {
       _showMessage(error.message?.toString() ?? 'The value is not valid.');
       return false;
+    } on TaskStoreConflictException catch (error) {
+      _showVaultWriteError(error);
+      return false;
+    } on FileSystemException catch (error) {
+      _showVaultWriteError(error);
+      return false;
+    } on FormatException catch (error) {
+      _showVaultWriteError(error);
+      return false;
     }
   }
 
   void _handleNoteFocusChanged() {
+    if (_isConfirmingVaultRefresh) {
+      return;
+    }
     final taskId = _selectedTaskId;
     if (!_noteFocusNode.hasFocus && _isNoteDirty && taskId != null) {
       unawaited(_saveNote(taskId));
@@ -576,7 +659,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     return _saveNote(taskId);
   }
 
-  Future<bool> _saveNote(int taskId) async {
+  Future<bool> _saveNote(String taskId) async {
     if (taskId != _selectedTaskId || !_isNoteDirty) {
       return true;
     }
@@ -617,7 +700,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     return saved;
   }
 
-  Future<bool> _persistNoteSnapshot(int taskId, String markdown) async {
+  Future<bool> _persistNoteSnapshot(String taskId, String markdown) async {
     try {
       await widget.taskRepository.saveNote(taskId, markdown);
       if (!mounted) {
@@ -671,6 +754,36 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
         );
       }
       return false;
+    } on TaskStoreConflictException catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSavingNote = false;
+          _noteSaveError = error.userMessage;
+        });
+        _refreshTaskDetailsDialog();
+        _showVaultWriteError(error);
+      }
+      return false;
+    } on FileSystemException catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSavingNote = false;
+          _noteSaveError = 'Could not save. Your note is still here.';
+        });
+        _refreshTaskDetailsDialog();
+        _showVaultWriteError(error);
+      }
+      return false;
+    } on FormatException catch (error) {
+      if (mounted) {
+        setState(() {
+          _isSavingNote = false;
+          _noteSaveError = 'Could not save. Your note is still here.';
+        });
+        _refreshTaskDetailsDialog();
+        _showVaultWriteError(error);
+      }
+      return false;
     }
   }
 
@@ -681,6 +794,18 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  void _showVaultWriteError(Object error) {
+    final message = switch (error) {
+      TaskStoreConflictException conflict => conflict.userMessage,
+      FileSystemException fileError =>
+        'The Markdown vault could not be accessed: ${fileError.message}',
+      FormatException formatError =>
+        'The Markdown vault contains invalid data: ${formatError.message}',
+      _ => 'The change could not be saved to the Markdown vault.',
+    };
+    _showMessage(message);
   }
 
   void _updateDisplayTicker(SessionRecord? session) {
@@ -746,7 +871,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     _longBreakIntervalController.text = settings.longBreakInterval.toString();
   }
 
-  Future<void> _createTask({int? projectId, int? projectSectionId}) async {
+  Future<void> _createTask({
+    String? projectId,
+    String? projectSectionId,
+  }) async {
     final title = await showDialog<String>(
       context: context,
       builder: (context) => _CreateTaskDialog(existingProjects: _projectNames),
@@ -788,6 +916,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       }
     } on StateError catch (error) {
       _showMessage(error.message.toString());
+    } on TaskStoreConflictException catch (error) {
+      _showVaultWriteError(error);
+    } on FileSystemException catch (error) {
+      _showVaultWriteError(error);
+    } on FormatException catch (error) {
+      _showVaultWriteError(error);
     }
   }
 
@@ -820,6 +954,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
       if (mounted) {
         showPersistenceError(context, error.userMessage);
       }
+    } on TaskStoreConflictException catch (error) {
+      _showVaultWriteError(error);
+    } on FileSystemException catch (error) {
+      _showVaultWriteError(error);
+    } on FormatException catch (error) {
+      _showVaultWriteError(error);
     }
   }
 
@@ -852,7 +992,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
 
   Future<void> _deleteProjectSection(
     ProjectSectionRecord section,
-    int? moveTasksToSectionId,
+    String? moveTasksToSectionId,
   ) => _runWrite(
     () => widget.taskRepository.deleteProjectSection(
       section.id,
@@ -960,6 +1100,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           onCreateProject: _createProject,
           onDeleteProject: _deleteProject,
           onRetryLoad: _load,
+          onRefresh: _refreshVault,
         ),
       ),
     );
@@ -1032,7 +1173,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             };
             final screenSize = MediaQuery.sizeOf(context);
             final dialogWidth = (screenSize.width - 48)
-                .clamp(280.0, 1000.0)
+                .clamp(280.0, 1060.0)
                 .toDouble();
             final dialogHeight = (screenSize.height - 48)
                 .clamp(280.0, 880.0)
@@ -1046,15 +1187,39 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                 child: Column(
                   children: [
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
+                      padding: const EdgeInsets.fromLTRB(18, 10, 12, 10),
                       child: Row(
                         children: [
+                          Container(
+                            width: 34,
+                            height: 34,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Icon(
+                              Icons.description_outlined,
+                              size: 18,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onPrimaryContainer,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Text(
                               'Task details',
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.w700),
                             ),
+                          ),
+                          IconButton(
+                            key: const Key('task-details-refresh'),
+                            tooltip: 'Refresh vault',
+                            onPressed: _isLoading ? null : _refreshVault,
+                            icon: const Icon(Icons.refresh_rounded),
                           ),
                           IconButton(
                             key: const Key('task-details-close'),
@@ -1064,6 +1229,10 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                           ),
                         ],
                       ),
+                    ),
+                    Divider(
+                      height: 1,
+                      color: Theme.of(context).colorScheme.outlineVariant,
                     ),
                     Expanded(
                       child: _buildTaskDetails(
@@ -1213,20 +1382,23 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
     TaskStatus? targetStatus;
     if (isCompleted) {
       for (final status in _statuses) {
-        if (status.name.trim().toLowerCase() == 'done') {
+        if (status.id.toLowerCase() == 'done' ||
+            status.name.trim().toLowerCase() == 'done') {
           targetStatus = status;
           break;
         }
       }
     } else {
       for (final status in _statuses) {
-        if (status.name.trim().toLowerCase() == 'to do') {
+        if (status.id.toLowerCase() == 'todo' ||
+            status.name.trim().toLowerCase() == 'to do') {
           targetStatus = status;
           break;
         }
       }
       targetStatus ??= _statuses.where((status) {
-        return status.name.trim().toLowerCase() != 'done';
+        return status.id.toLowerCase() != 'done' &&
+            status.name.trim().toLowerCase() != 'done';
       }).firstOrNull;
     }
     if (targetStatus == null) {
@@ -1441,6 +1613,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                           ?.copyWith(fontWeight: FontWeight.w700),
                     ),
                   ),
+                  IconButton(
+                    key: const Key('pomodoro-refresh-button'),
+                    tooltip: 'Refresh vault',
+                    onPressed: _isLoading ? null : _refreshVault,
+                    icon: const Icon(Icons.refresh_rounded),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -1450,7 +1628,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                     ?.copyWith(color: colorScheme.onSurfaceVariant),
               ),
               const SizedBox(height: 20),
-              DropdownButtonFormField<int?>(
+              DropdownButtonFormField<String?>(
                 key: const Key('pomodoro-task-selector'),
                 initialValue: _selectedPomodoroTask?.id,
                 isExpanded: true,
@@ -1459,12 +1637,12 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
                   border: OutlineInputBorder(),
                 ),
                 items: [
-                  const DropdownMenuItem<int?>(
+                  const DropdownMenuItem<String?>(
                     value: null,
                     child: Text('No task (standalone)'),
                   ),
                   for (final task in pomodoroTasks)
-                    DropdownMenuItem<int?>(
+                    DropdownMenuItem<String?>(
                       value: task.id,
                       child: Text(task.title, overflow: TextOverflow.ellipsis),
                     ),
@@ -1505,6 +1683,8 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
           : null,
     ),
     onRetryLoad: _load,
+    onRefresh: _refreshVault,
+    showRefresh: !projectList,
   );
 
   Widget _buildTaskDetails({

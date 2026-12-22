@@ -144,7 +144,7 @@ void main() {
 SessionStateSnapshot _sessionSnapshot() => SessionStateSnapshot(
   activeSession: SessionRecord(
     id: 1,
-    taskId: 2,
+    taskId: 'task-2',
     taskTitle: 'Prepare release',
     mode: SessionMode.countdown,
     status: SessionStatus.paused,

@@ -16,12 +16,13 @@ than scaffolding empty packages for every feature specification.
 - **Timer and sessions** own timer modes, elapsed-time accounting, and session
   transitions. A session may refer to a task by its public identifier or be
   standalone; timer rules do not call task storage or desktop plugins.
-- **Persistence** owns the database location, schema, migrations, backups, and
-  recovery. Feature-owned repositories expose domain contracts and keep SQL and
-  row mapping out of presentation code.
+- **Persistence** owns the SQLite schema, session/settings migrations, backups,
+  and recovery. The selected vault location is stored as an app preference;
+  task and project files are owned by the Tasks and Notes feature.
 - **Preferences** owns shared settings values and persistence contracts,
-  including theme, notification, mini-player, and shortcut settings; app
-  composition, integrations, and persistence adapters depend on that feature.
+  including vault location, theme, notification, mini-player, and shortcut
+  settings; app composition, integrations, and persistence adapters depend on
+  that feature.
 - **Desktop integrations** are adapters behind notification, global-shortcut,
   tray, and mini-player contracts. Each reports unavailability or failure so
   core task, note, and timer behavior remains usable without it.
@@ -36,7 +37,9 @@ than scaffolding empty packages for every feature specification.
   and its note, complete, archive or permanently delete a task, and expose
   changes to the interface. They also create projects and board sections,
   assign tasks to a project section, and expose the project list to the UI.
-  Permanent deletion must preserve the approved focus-history data.
+  `MarkdownTaskStore` owns the selected vault's `Tasks/` and `Projects/`
+  folders; unrelated vault notes are outside the task source of truth. Permanent
+  deletion must preserve the approved focus-history data.
 - Timer-facing operations expose the current timer/session state and explicit
   start, pause, resume, finish, and discard commands. Session records use
   timestamps and may link to a task identifier; switching-task rules are
@@ -48,24 +51,32 @@ than scaffolding empty packages for every feature specification.
   types. A missing capability must produce a safe fallback rather than a
   dependency from core features on a specific operating system integration.
 
-Concrete domain models and interfaces will be introduced alongside their
-implementations as features are built, keeping this boundary stable without
-prebuilding unused infrastructure. `TaskStore` and `SessionStore` are now the
-workspace-facing contracts; their current SQLite adapters and in-memory UI test
-stores can evolve independently.
+Concrete domain models and interfaces are introduced alongside their
+implementations, keeping this boundary stable without prebuilding unused
+infrastructure. `TaskStore` and `SessionStore` are workspace-facing contracts;
+`MarkdownTaskStore` supplies task records with stable string IDs, while SQLite
+continues to store session history and app/timer preferences.
 
 ## Current foundation
 
 `lib/main.dart` selects either the main app or a mini-player child window.
-`DoRightNowApp` opens SQLite and provides task/session repositories and optional
-desktop adapters to the responsive shell. `TaskWorkspace` supports task
-filtering and metadata, Markdown source notes, and stopwatch/countdown/Pomodoro
-controls, including standalone Pomodoro sessions with an optional task. Task
-lists group by project and show completed tasks after active tasks. Persisted
-session timestamps remain the source for elapsed time, and task deletion
-retains session snapshots. Schema version 8 supports optional session task links,
-the no-priority value, and project-specific board sections alongside theme,
-notification, mini-player geometry/opacity, and global-shortcut preferences.
+`DoRightNowApp` opens SQLite for sessions and preferences, restores the
+remembered Markdown vault, and provides a `TaskStore` and optional desktop
+adapters to the responsive shell. Task files live in `Tasks/`; project,
+section, view, and editable status definitions live in `Projects/`. Task and
+project IDs remain stable when their files are moved or renamed. The first
+valid vault selection requires explicit confirmation before old SQLite task
+tables and sessions are removed without a backup; preferences and timer
+settings remain in SQLite. Schema version 11 stores vault location/setup state
+and uses text task links for sessions. After vault setup, SQLite contains
+sessions and preferences rather than task records.
+
+`TaskWorkspace` supports task filtering and metadata, Markdown source notes,
+and stopwatch/countdown/Pomodoro controls, including standalone Pomodoro
+sessions with an optional task. Persisted session timestamps remain the source
+for elapsed time, and session records retain task-title snapshots. Vault files
+are rescanned at startup or through the workspace refresh action; no live
+filesystem watcher is used.
 
 `DesktopIntegrationCoordinator` owns the capability state and routes timer,
 tray, mini-player, notification, and quick-capture actions through feature

@@ -45,12 +45,12 @@ class TaskStatus {
     required this.sortOrder,
   });
 
-  final int id;
+  final String id;
   final String name;
   final int sortOrder;
 
   factory TaskStatus.fromRow(Map<String, Object?> row) => TaskStatus(
-    id: row['id']! as int,
+    id: (row['id']! as int).toString(),
     name: row['name']! as String,
     sortOrder: row['sort_order']! as int,
   );
@@ -63,12 +63,12 @@ class ProjectRecord {
     this.viewMode = ProjectViewMode.list,
   });
 
-  final int id;
+  final String id;
   final String name;
   final ProjectViewMode viewMode;
 
   factory ProjectRecord.fromRow(Map<String, Object?> row) => ProjectRecord(
-    id: row['id']! as int,
+    id: (row['id']! as int).toString(),
     name: row['name']! as String,
     viewMode: ProjectViewMode.fromDatabaseValue(
       row['view_mode'] as String? ?? ProjectViewMode.list.databaseValue,
@@ -84,15 +84,15 @@ class ProjectSectionRecord {
     required this.sortOrder,
   });
 
-  final int id;
-  final int projectId;
+  final String id;
+  final String projectId;
   final String name;
   final int sortOrder;
 
   factory ProjectSectionRecord.fromRow(Map<String, Object?> row) =>
       ProjectSectionRecord(
-        id: row['id']! as int,
-        projectId: row['project_id']! as int,
+        id: (row['id']! as int).toString(),
+        projectId: (row['project_id']! as int).toString(),
         name: row['name']! as String,
         sortOrder: row['sort_order']! as int,
       );
@@ -116,30 +116,32 @@ class TaskRecord {
     this.tags = const [],
   });
 
-  final int id;
+  final String id;
   final String title;
-  final int statusId;
+  final String statusId;
   final String statusName;
   final TaskPriority priority;
   final String note;
   final bool isArchived;
   final DateTime? dueDate;
   final DateTime? reminderAt;
-  final int? projectId;
+  final String? projectId;
   final String? projectName;
-  final int? projectSectionId;
+  final String? projectSectionId;
   final String? projectSectionName;
   final List<String> tags;
 
-  bool get isCompleted => statusName.trim().toLowerCase() == 'done';
+  bool get isCompleted =>
+      statusId.toLowerCase() == 'done' ||
+      statusName.trim().toLowerCase() == 'done';
 
   factory TaskRecord.fromRow(
     Map<String, Object?> row, {
     List<String> tags = const [],
   }) => TaskRecord(
-    id: row['id']! as int,
+    id: (row['id']! as int).toString(),
     title: row['title']! as String,
-    statusId: row['status_id']! as int,
+    statusId: (row['status_id']! as int).toString(),
     statusName: row['status_name']! as String,
     priority: TaskPriority.fromDatabaseValue(row['priority']! as String),
     note: row['markdown'] as String? ?? '',
@@ -150,9 +152,9 @@ class TaskRecord {
     reminderAt: row['reminder_at'] == null
         ? null
         : DateTime.parse(row['reminder_at']! as String).toLocal(),
-    projectId: row['project_id'] as int?,
+    projectId: (row['project_id'] as int?)?.toString(),
     projectName: row['project_name'] as String?,
-    projectSectionId: row['project_section_id'] as int?,
+    projectSectionId: (row['project_section_id'] as int?)?.toString(),
     projectSectionName: row['project_section_name'] as String?,
     tags: List.unmodifiable(tags),
   );
@@ -161,56 +163,72 @@ class TaskRecord {
 class TaskNotFoundException implements Exception {
   const TaskNotFoundException(this.taskId);
 
-  final int taskId;
+  final String taskId;
 
   @override
   String toString() => 'Task $taskId does not exist.';
 }
 
+class TaskStoreConflictException implements Exception {
+  const TaskStoreConflictException(this.path);
+
+  final String path;
+
+  String get userMessage =>
+      'This Markdown file changed outside DoRightNow: $path. Refresh the vault before saving.';
+
+  @override
+  String toString() => userMessage;
+}
+
 abstract interface class TaskStore {
+  Future<void> refresh();
   Future<List<ProjectRecord>> getProjects();
 
   Future<ProjectRecord> createProject({required String name});
 
   Future<void> updateProjectView(
-    int projectId, {
+    String projectId, {
     required ProjectViewMode viewMode,
   });
 
-  Future<void> deleteProject(int projectId);
+  Future<void> deleteProject(String projectId);
 
-  Future<List<ProjectSectionRecord>> getProjectSections(int projectId);
+  Future<List<ProjectSectionRecord>> getProjectSections(String projectId);
 
   Future<ProjectSectionRecord> createProjectSection({
-    required int projectId,
+    required String projectId,
     required String name,
   });
 
-  Future<void> updateProjectSection(int sectionId, {required String name});
+  Future<void> updateProjectSection(String sectionId, {required String name});
 
-  Future<void> deleteProjectSection(int sectionId, {int? moveTasksToSectionId});
+  Future<void> deleteProjectSection(
+    String sectionId, {
+    String? moveTasksToSectionId,
+  });
 
   Future<List<TaskStatus>> getStatuses();
 
   Future<List<TaskRecord>> getTasks({bool includeArchived = false});
 
-  Future<TaskRecord?> getTask(int taskId);
+  Future<TaskRecord?> getTask(String taskId);
 
   Future<TaskRecord> createTask({
     required String title,
     String note = '',
-    int? statusId,
+    String? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
-    int? projectId,
-    int? projectSectionId,
+    String? projectId,
+    String? projectSectionId,
   });
 
   Future<void> updateTask(
-    int taskId, {
+    String taskId, {
     String? title,
-    int? statusId,
+    String? statusId,
     TaskPriority? priority,
     DateTime? dueDate,
     bool clearDueDate = false,
@@ -218,15 +236,15 @@ abstract interface class TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
-    int? projectSectionId,
+    String? projectSectionId,
     List<String>? tags,
   });
 
-  Future<void> saveNote(int taskId, String markdown);
+  Future<void> saveNote(String taskId, String markdown);
 
-  Future<void> setArchived(int taskId, {required bool archived});
+  Future<void> setArchived(String taskId, {required bool archived});
 
-  Future<void> deleteTask(int taskId);
+  Future<void> deleteTask(String taskId);
 }
 
 class TaskRepository implements TaskStore {
@@ -259,6 +277,9 @@ class TaskRepository implements TaskStore {
   final DateTime Function() _clock;
 
   @override
+  Future<void> refresh() async {}
+
+  @override
   Future<List<ProjectRecord>> getProjects() =>
       _localDatabase.read(_database, (executor) async {
         final rows = await executor.query(
@@ -289,13 +310,13 @@ class TaskRepository implements TaskStore {
         'name': trimmedName,
       });
       await _createDefaultProjectSections(transaction, projectId);
-      return ProjectRecord(id: projectId, name: trimmedName);
+      return ProjectRecord(id: projectId.toString(), name: trimmedName);
     });
   }
 
   @override
   Future<void> updateProjectView(
-    int projectId, {
+    String projectId, {
     required ProjectViewMode viewMode,
   }) async {
     final updated = await _localDatabase.write<bool>(_database, (
@@ -305,7 +326,7 @@ class TaskRepository implements TaskStore {
             'projects',
             {'view_mode': viewMode.databaseValue},
             where: 'id = ?',
-            whereArgs: [projectId],
+            whereArgs: [_legacySqliteId(projectId, 'projectId')],
           ) >
           0;
     });
@@ -315,7 +336,8 @@ class TaskRepository implements TaskStore {
   }
 
   @override
-  Future<void> deleteProject(int projectId) async {
+  Future<void> deleteProject(String projectId) async {
+    final sqliteProjectId = _legacySqliteId(projectId, 'projectId');
     final deleted = await _localDatabase.write<bool>(_database, (
       transaction,
     ) async {
@@ -323,7 +345,7 @@ class TaskRepository implements TaskStore {
         'projects',
         columns: ['id'],
         where: 'id = ?',
-        whereArgs: [projectId],
+        whereArgs: [sqliteProjectId],
         limit: 1,
       );
       if (projects.isEmpty) {
@@ -338,12 +360,12 @@ class TaskRepository implements TaskStore {
           'updated_at': _clock().toUtc().toIso8601String(),
         },
         where: 'project_id = ?',
-        whereArgs: [projectId],
+        whereArgs: [sqliteProjectId],
       );
       return await transaction.delete(
             'projects',
             where: 'id = ?',
-            whereArgs: [projectId],
+            whereArgs: [sqliteProjectId],
           ) >
           0;
     });
@@ -353,12 +375,12 @@ class TaskRepository implements TaskStore {
   }
 
   @override
-  Future<List<ProjectSectionRecord>> getProjectSections(int projectId) =>
+  Future<List<ProjectSectionRecord>> getProjectSections(String projectId) =>
       _localDatabase.read(_database, (executor) async {
         final rows = await executor.query(
           'project_sections',
           where: 'project_id = ?',
-          whereArgs: [projectId],
+          whereArgs: [_legacySqliteId(projectId, 'projectId')],
           orderBy: 'sort_order, id',
         );
         return rows.map(ProjectSectionRecord.fromRow).toList(growable: false);
@@ -366,13 +388,14 @@ class TaskRepository implements TaskStore {
 
   @override
   Future<ProjectSectionRecord> createProjectSection({
-    required int projectId,
+    required String projectId,
     required String name,
   }) {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw ArgumentError.value(name, 'name', 'Section name cannot be blank.');
     }
+    final sqliteProjectId = _legacySqliteId(projectId, 'projectId');
     return _localDatabase.write<ProjectSectionRecord>(_database, (
       transaction,
     ) async {
@@ -380,7 +403,7 @@ class TaskRepository implements TaskStore {
         'projects',
         columns: ['id'],
         where: 'id = ?',
-        whereArgs: [projectId],
+        whereArgs: [sqliteProjectId],
         limit: 1,
       );
       if (projects.isEmpty) {
@@ -390,7 +413,7 @@ class TaskRepository implements TaskStore {
         'project_sections',
         columns: ['id'],
         where: 'project_id = ? AND name = ? COLLATE NOCASE',
-        whereArgs: [projectId, trimmedName],
+        whereArgs: [sqliteProjectId, trimmedName],
         limit: 1,
       );
       if (existingSections.isNotEmpty) {
@@ -400,7 +423,7 @@ class TaskRepository implements TaskStore {
         'project_sections',
         columns: ['sort_order'],
         where: 'project_id = ?',
-        whereArgs: [projectId],
+        whereArgs: [sqliteProjectId],
         orderBy: 'sort_order DESC, id DESC',
         limit: 1,
       );
@@ -408,12 +431,12 @@ class TaskRepository implements TaskStore {
           ? 0
           : (lastSections.single['sort_order']! as int) + 1;
       final sectionId = await transaction.insert('project_sections', {
-        'project_id': projectId,
+        'project_id': sqliteProjectId,
         'name': trimmedName,
         'sort_order': sortOrder,
       });
       return ProjectSectionRecord(
-        id: sectionId,
+        id: sectionId.toString(),
         projectId: projectId,
         name: trimmedName,
         sortOrder: sortOrder,
@@ -422,17 +445,18 @@ class TaskRepository implements TaskStore {
   }
 
   @override
-  Future<void> updateProjectSection(int sectionId, {required String name}) {
+  Future<void> updateProjectSection(String sectionId, {required String name}) {
     final trimmedName = name.trim();
     if (trimmedName.isEmpty) {
       throw ArgumentError.value(name, 'name', 'Section name cannot be blank.');
     }
+    final sqliteSectionId = _legacySqliteId(sectionId, 'sectionId');
     return _localDatabase.write<void>(_database, (transaction) async {
       final sections = await transaction.query(
         'project_sections',
         columns: ['project_id'],
         where: 'id = ?',
-        whereArgs: [sectionId],
+        whereArgs: [sqliteSectionId],
         limit: 1,
       );
       if (sections.isEmpty) {
@@ -443,7 +467,7 @@ class TaskRepository implements TaskStore {
         'project_sections',
         columns: ['id'],
         where: 'project_id = ? AND name = ? COLLATE NOCASE AND id != ?',
-        whereArgs: [projectId, trimmedName, sectionId],
+        whereArgs: [projectId, trimmedName, sqliteSectionId],
         limit: 1,
       );
       if (duplicates.isNotEmpty) {
@@ -453,37 +477,41 @@ class TaskRepository implements TaskStore {
         'project_sections',
         {'name': trimmedName},
         where: 'id = ?',
-        whereArgs: [sectionId],
+        whereArgs: [sqliteSectionId],
       );
     });
   }
 
   @override
   Future<void> deleteProjectSection(
-    int sectionId, {
-    int? moveTasksToSectionId,
+    String sectionId, {
+    String? moveTasksToSectionId,
   }) async {
+    final sqliteSectionId = _legacySqliteId(sectionId, 'sectionId');
+    final sqliteDestinationSectionId = moveTasksToSectionId == null
+        ? null
+        : _legacySqliteId(moveTasksToSectionId, 'moveTasksToSectionId');
     await _localDatabase.write<void>(_database, (transaction) async {
       final sections = await transaction.query(
         'project_sections',
         columns: ['project_id'],
         where: 'id = ?',
-        whereArgs: [sectionId],
+        whereArgs: [sqliteSectionId],
         limit: 1,
       );
       if (sections.isEmpty) {
         throw StateError('The selected project section no longer exists.');
       }
       final projectId = sections.single['project_id']! as int;
-      if (moveTasksToSectionId == sectionId) {
+      if (sqliteDestinationSectionId == sqliteSectionId) {
         throw ArgumentError('Choose a different section for these tasks.');
       }
-      if (moveTasksToSectionId != null) {
+      if (sqliteDestinationSectionId != null) {
         final destinationSections = await transaction.query(
           'project_sections',
           columns: ['id'],
           where: 'id = ? AND project_id = ?',
-          whereArgs: [moveTasksToSectionId, projectId],
+          whereArgs: [sqliteDestinationSectionId, projectId],
           limit: 1,
         );
         if (destinationSections.isEmpty) {
@@ -497,27 +525,27 @@ class TaskRepository implements TaskStore {
         'tasks',
         columns: ['id'],
         where: 'project_section_id = ?',
-        whereArgs: [sectionId],
+        whereArgs: [sqliteSectionId],
         limit: 1,
       );
-      if (assignedTasks.isNotEmpty && moveTasksToSectionId == null) {
+      if (assignedTasks.isNotEmpty && sqliteDestinationSectionId == null) {
         throw StateError('Move this section’s tasks before deleting it.');
       }
-      if (moveTasksToSectionId != null) {
+      if (sqliteDestinationSectionId != null) {
         await transaction.update(
           'tasks',
           {
-            'project_section_id': moveTasksToSectionId,
+            'project_section_id': sqliteDestinationSectionId,
             'updated_at': _clock().toUtc().toIso8601String(),
           },
           where: 'project_section_id = ?',
-          whereArgs: [sectionId],
+          whereArgs: [sqliteSectionId],
         );
       }
       await transaction.delete(
         'project_sections',
         where: 'id = ?',
-        whereArgs: [sectionId],
+        whereArgs: [sqliteSectionId],
       );
     });
   }
@@ -555,11 +583,11 @@ class TaskRepository implements TaskStore {
       });
 
   @override
-  Future<TaskRecord?> getTask(int taskId) =>
+  Future<TaskRecord?> getTask(String taskId) =>
       _localDatabase.read(_database, (executor) async {
         final rows = await executor.rawQuery(
           '$_taskSelect WHERE tasks.id = ?',
-          [taskId],
+          [_legacySqliteId(taskId, 'taskId')],
         );
         if (rows.isEmpty) {
           return null;
@@ -602,12 +630,12 @@ class TaskRepository implements TaskStore {
   Future<TaskRecord> createTask({
     required String title,
     String note = '',
-    int? statusId,
+    String? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
-    int? projectId,
-    int? projectSectionId,
+    String? projectId,
+    String? projectSectionId,
   }) async {
     final trimmedTitle = title.trim();
     if (trimmedTitle.isEmpty) {
@@ -635,7 +663,9 @@ class TaskRepository implements TaskStore {
         'task_statuses',
         columns: ['id'],
         where: statusId == null ? null : 'id = ?',
-        whereArgs: statusId == null ? null : [statusId],
+        whereArgs: statusId == null
+            ? null
+            : [_legacySqliteId(statusId, 'statusId')],
         orderBy: 'sort_order, id',
         limit: 1,
       );
@@ -652,7 +682,9 @@ class TaskRepository implements TaskStore {
       if (dueDate != null) {
         values['due_date'] = _dateOnly(dueDate);
       }
-      int? selectedProjectId = projectId;
+      int? selectedProjectId = projectId == null
+          ? null
+          : _legacySqliteId(projectId, 'projectId');
       if (trimmedProjectName != null) {
         selectedProjectId = await _projectIdForName(
           transaction,
@@ -670,9 +702,9 @@ class TaskRepository implements TaskStore {
         if (projects.isEmpty) {
           throw StateError('The selected project no longer exists.');
         }
-        final sectionId =
-            projectSectionId ??
-            await _firstProjectSectionId(transaction, selectedProjectId);
+        final sectionId = projectSectionId == null
+            ? await _firstProjectSectionId(transaction, selectedProjectId)
+            : _legacySqliteId(projectSectionId, 'projectSectionId');
         if (sectionId == null) {
           throw StateError('The selected project has no board sections.');
         }
@@ -699,14 +731,14 @@ class TaskRepository implements TaskStore {
     if (taskId == null) {
       throw StateError('No valid task status is available.');
     }
-    return (await getTask(taskId))!;
+    return (await getTask(taskId.toString()))!;
   }
 
   @override
   Future<void> updateTask(
-    int taskId, {
+    String taskId, {
     String? title,
-    int? statusId,
+    String? statusId,
     TaskPriority? priority,
     DateTime? dueDate,
     bool clearDueDate = false,
@@ -714,7 +746,7 @@ class TaskRepository implements TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
-    int? projectSectionId,
+    String? projectSectionId,
     List<String>? tags,
   }) async {
     if (dueDate != null && clearDueDate) {
@@ -728,6 +760,7 @@ class TaskRepository implements TaskStore {
     }
 
     final values = <String, Object?>{};
+    final sqliteTaskId = _legacySqliteId(taskId, 'taskId');
     if (title != null) {
       final trimmedTitle = title.trim();
       if (trimmedTitle.isEmpty) {
@@ -740,7 +773,7 @@ class TaskRepository implements TaskStore {
       values['title'] = trimmedTitle;
     }
     if (statusId != null) {
-      values['status_id'] = statusId;
+      values['status_id'] = _legacySqliteId(statusId, 'statusId');
     }
     if (priority != null) {
       values['priority'] = priority.databaseValue;
@@ -778,7 +811,7 @@ class TaskRepository implements TaskStore {
         'tasks',
         columns: ['id', 'project_id'],
         where: 'id = ?',
-        whereArgs: [taskId],
+        whereArgs: [sqliteTaskId],
         limit: 1,
       );
       if (existingTasks.isEmpty) {
@@ -801,11 +834,15 @@ class TaskRepository implements TaskStore {
         if (selectedProjectId == null) {
           throw ArgumentError('A project section requires a project.');
         }
+        final sqliteSectionId = _legacySqliteId(
+          projectSectionId,
+          'projectSectionId',
+        );
         final sections = await transaction.query(
           'project_sections',
           columns: ['id'],
           where: 'id = ? AND project_id = ?',
-          whereArgs: [projectSectionId, selectedProjectId],
+          whereArgs: [sqliteSectionId, selectedProjectId],
           limit: 1,
         );
         if (sections.isEmpty) {
@@ -813,7 +850,7 @@ class TaskRepository implements TaskStore {
             'The selected section belongs to another project.',
           );
         }
-        values['project_section_id'] = projectSectionId;
+        values['project_section_id'] = sqliteSectionId;
       } else if (clearProject || selectedProjectId != existingProjectId) {
         values['project_section_id'] = selectedProjectId == null
             ? null
@@ -825,7 +862,7 @@ class TaskRepository implements TaskStore {
           'tasks',
           values,
           where: 'id = ?',
-          whereArgs: [taskId],
+          whereArgs: [sqliteTaskId],
         );
       }
 
@@ -833,12 +870,12 @@ class TaskRepository implements TaskStore {
         await transaction.delete(
           'task_tags',
           where: 'task_id = ?',
-          whereArgs: [taskId],
+          whereArgs: [sqliteTaskId],
         );
         for (final tagName in _normalizedTagNames(tags)) {
           final tagId = await _tagIdForName(transaction, tagName);
           await transaction.insert('task_tags', {
-            'task_id': taskId,
+            'task_id': sqliteTaskId,
             'tag_id': tagId,
           });
         }
@@ -941,7 +978,8 @@ class TaskRepository implements TaskStore {
       '${date.day.toString().padLeft(2, '0')}';
 
   @override
-  Future<void> saveNote(int taskId, String markdown) async {
+  Future<void> saveNote(String taskId, String markdown) async {
+    final sqliteTaskId = _legacySqliteId(taskId, 'taskId');
     final saved = await _localDatabase.write<bool>(_database, (
       transaction,
     ) async {
@@ -949,7 +987,7 @@ class TaskRepository implements TaskStore {
         'tasks',
         columns: ['id'],
         where: 'id = ?',
-        whereArgs: [taskId],
+        whereArgs: [sqliteTaskId],
         limit: 1,
       );
       if (tasks.isEmpty) {
@@ -964,7 +1002,7 @@ class TaskRepository implements TaskStore {
           markdown = excluded.markdown,
           updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
         ''',
-        [taskId, markdown],
+        [sqliteTaskId, markdown],
       );
       return true;
     });
@@ -974,7 +1012,8 @@ class TaskRepository implements TaskStore {
   }
 
   @override
-  Future<void> setArchived(int taskId, {required bool archived}) async {
+  Future<void> setArchived(String taskId, {required bool archived}) async {
+    final sqliteTaskId = _legacySqliteId(taskId, 'taskId');
     final archivedAt = archived ? _clock().toUtc().toIso8601String() : null;
     final updated = await _localDatabase.write<bool>(_database, (
       transaction,
@@ -986,7 +1025,7 @@ class TaskRepository implements TaskStore {
               'updated_at': _clock().toUtc().toIso8601String(),
             },
             where: 'id = ?',
-            whereArgs: [taskId],
+            whereArgs: [sqliteTaskId],
           ) >
           0;
     });
@@ -996,14 +1035,15 @@ class TaskRepository implements TaskStore {
   }
 
   @override
-  Future<void> deleteTask(int taskId) async {
+  Future<void> deleteTask(String taskId) async {
+    final sqliteTaskId = _legacySqliteId(taskId, 'taskId');
     final deleted = await _localDatabase.write<bool>(_database, (
       transaction,
     ) async {
       return await transaction.delete(
             'tasks',
             where: 'id = ?',
-            whereArgs: [taskId],
+            whereArgs: [sqliteTaskId],
           ) >
           0;
     });
@@ -1011,4 +1051,16 @@ class TaskRepository implements TaskStore {
       throw TaskNotFoundException(taskId);
     }
   }
+}
+
+int _legacySqliteId(String id, String field) {
+  final parsed = int.tryParse(id);
+  if (parsed == null) {
+    throw ArgumentError.value(
+      id,
+      field,
+      'The SQLite task adapter only supports numeric IDs.',
+    );
+  }
+  return parsed;
 }

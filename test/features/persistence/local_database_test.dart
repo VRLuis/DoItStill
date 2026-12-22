@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:do_right_now/features/persistence/local_database.dart';
+import 'package:do_right_now/features/persistence/sqlite_vault_location_preference_store.dart';
+import 'package:do_right_now/features/sessions/session_repository.dart';
+import 'package:do_right_now/features/tasks/task_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -134,7 +137,7 @@ void main() {
           .open();
       addTearDown(database.close);
 
-      expect(await database.getVersion(), 9);
+      expect(await database.getVersion(), 11);
       final tables = await database.rawQuery(
         "SELECT name FROM sqlite_master WHERE type = 'table'",
       );
@@ -178,6 +181,8 @@ void main() {
           'mini_player_height': 220,
           'mini_player_opacity': 0.9,
           'global_shortcut': 'Ctrl+Shift+N',
+          'vault_path': null,
+          'vault_setup_completed': 0,
         },
       ]);
 
@@ -244,7 +249,7 @@ void main() {
       expect(await database.query('sessions'), [
         {
           'id': 1,
-          'task_id': taskId,
+          'task_id': taskId.toString(),
           'task_title': 'Prepare release',
           'mode': 'pomodoro_work',
           'target_seconds': 1500,
@@ -283,7 +288,7 @@ void main() {
 
       final upgradedDatabase = await localDatabase.open();
       try {
-        expect(await upgradedDatabase.getVersion(), 9);
+        expect(await upgradedDatabase.getVersion(), 11);
         expect(await upgradedDatabase.query('task_statuses'), isNotEmpty);
         expect(await upgradedDatabase.query('existing_data'), [
           {'value': 'keep me'},
@@ -296,27 +301,197 @@ void main() {
           .whereType<File>()
           .where((file) => file.path.contains('.backup-v'))
           .toList();
-      expect(migrationBackups, hasLength(9));
+      expect(migrationBackups, isEmpty);
+    },
+  );
 
-      final backupDatabase = await databaseFactoryFfi.openDatabase(
-        migrationBackups
-            .singleWhere((file) => file.path.contains('backup-v0-to-v1-'))
-            .path,
+  test('migrates integer session task links to stable text IDs', () async {
+    final temporaryDirectory = await Directory.systemTemp.createTemp(
+      'do_right_now_session_task_id_migration_test_',
+    );
+    addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+    final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+    var database = await localDatabase.open();
+    await database.execute('DROP TABLE sessions');
+    await database.execute('''
+      CREATE TABLE sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id INTEGER,
+        task_title TEXT NOT NULL,
+        mode TEXT NOT NULL,
+        target_seconds INTEGER,
+        status TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        active_since TEXT,
+        ended_at TEXT,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await database.insert('sessions', {
+      'task_id': 42,
+      'task_title': 'Historical task',
+      'mode': 'stopwatch',
+      'status': 'completed',
+      'started_at': '2026-12-14T09:00:00Z',
+      'ended_at': '2026-12-14T09:25:00Z',
+      'elapsed_seconds': 1500,
+    });
+    await database.insert('sessions', {
+      'task_id': null,
+      'task_title': 'Standalone session',
+      'mode': 'stopwatch',
+      'status': 'completed',
+      'started_at': '2026-12-14T10:00:00Z',
+      'ended_at': '2026-12-14T10:10:00Z',
+      'elapsed_seconds': 600,
+    });
+    await database.execute('PRAGMA user_version = 9');
+    await database.close();
+
+    database = await localDatabase.open();
+    try {
+      expect(await database.getVersion(), 11);
+      final sessions = await database.query('sessions', orderBy: 'id');
+      expect(sessions.map((row) => row['task_id']), ['42', null]);
+      expect(sessions.map((row) => row['task_title']), [
+        'Historical task',
+        'Standalone session',
+      ]);
+      final sessionColumns = await database.rawQuery(
+        'PRAGMA table_info(sessions)',
       );
-      try {
-        expect(await backupDatabase.getVersion(), 0);
-        expect(await backupDatabase.query('existing_data'), [
-          {'value': 'keep me'},
-        ]);
-        expect(
-          await backupDatabase.rawQuery(
-            "SELECT name FROM sqlite_master WHERE name = 'task_statuses'",
-          ),
-          isEmpty,
-        );
-      } finally {
-        await backupDatabase.close();
-      }
+      expect(
+        sessionColumns.singleWhere(
+          (column) => column['name'] == 'task_id',
+        )['type'],
+        'TEXT',
+      );
+    } finally {
+      await database.close();
+    }
+  });
+
+  test(
+    'clears task and session data once while retaining app settings',
+    () async {
+      final temporaryDirectory = await Directory.systemTemp.createTemp(
+        'do_right_now_initial_vault_cleanup_test_',
+      );
+      addTearDown(() => temporaryDirectory.delete(recursive: true));
+
+      final localDatabase = LocalDatabase(supportDirectory: temporaryDirectory);
+      final database = await localDatabase.open();
+      addTearDown(database.close);
+      final tasks = TaskRepository(
+        localDatabase: localDatabase,
+        database: database,
+      );
+      final task = await tasks.createTask(
+        title: 'Old SQLite task',
+        note: 'This will be cleared.',
+      );
+      final sessions = SessionRepository(
+        localDatabase: localDatabase,
+        database: database,
+      );
+      await sessions.startSession(
+        taskId: task.id,
+        taskTitle: task.title,
+        mode: SessionMode.stopwatch,
+      );
+      await database.update('app_settings', {
+        'theme_preference': 'dark',
+        'notifications_enabled': 1,
+      }, where: 'id = 1');
+      await database.update('session_settings', {
+        'work_duration_seconds': 1800,
+      }, where: 'id = 1');
+
+      final vaultPreferences = SqliteVaultLocationPreferenceStore(
+        localDatabase: localDatabase,
+        database: database,
+      );
+      expect(await vaultPreferences.loadVaultPath(), isNull);
+      expect(await vaultPreferences.hasCompletedInitialSetup(), isFalse);
+      await vaultPreferences.completeInitialSetup('/vault');
+
+      expect(await vaultPreferences.loadVaultPath(), '/vault');
+      expect(await vaultPreferences.hasCompletedInitialSetup(), isTrue);
+      expect(await database.query('sessions'), isEmpty);
+      expect((await database.query('app_settings')).single, {
+        'id': 1,
+        'theme_preference': 'dark',
+        'notifications_enabled': 1,
+        'mini_player_left': null,
+        'mini_player_top': null,
+        'mini_player_width': 380,
+        'mini_player_height': 220,
+        'mini_player_opacity': 0.9,
+        'global_shortcut': 'Ctrl+Shift+N',
+        'vault_path': '/vault',
+        'vault_setup_completed': 1,
+      });
+      expect(
+        (await database.query('session_settings'))
+            .single['work_duration_seconds'],
+        1800,
+      );
+      final remainingTableNames = (await database.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )).map((row) => row['name']).toSet();
+      expect(
+        remainingTableNames.intersection({
+          'tasks',
+          'notes',
+          'tags',
+          'projects',
+          'project_sections',
+          'task_tags',
+          'task_statuses',
+        }),
+        isEmpty,
+      );
+
+      await sessions.startSession(
+        taskId: 'markdown-task-id',
+        taskTitle: 'New Markdown task',
+        mode: SessionMode.stopwatch,
+      );
+      await expectLater(
+        vaultPreferences.completeInitialSetup('/another-vault'),
+        throwsA(isA<StateError>()),
+      );
+      expect(await database.query('sessions'), hasLength(1));
+      final migrationBackups = (await temporaryDirectory.list().toList())
+          .whereType<File>()
+          .where((file) => file.path.contains('.backup-v'));
+      expect(migrationBackups, isEmpty);
+
+      final exportPath = p.join(temporaryDirectory.path, 'active-data.json');
+      await localDatabase.exportJson(database, exportPath);
+      final export = jsonDecode(
+        await File(exportPath).readAsString(),
+      ) as Map<String, dynamic>;
+      expect((export['tables'] as Map<String, dynamic>).keys.toSet(), {
+        'sessions',
+        'session_settings',
+        'app_settings',
+      });
+      await database.update('app_settings', {
+        'theme_preference': 'system',
+      }, where: 'id = 1');
+      await localDatabase.importJson(exportPath, database: database);
+      expect(
+        (await database.query('app_settings')).single['theme_preference'],
+        'dark',
+      );
+      expect(
+        await database.rawQuery(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'tasks'",
+        ),
+        isEmpty,
+      );
     },
   );
 
@@ -349,7 +524,7 @@ void main() {
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 9);
+        expect(await database.getVersion(), 11);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Existing task',
@@ -378,6 +553,8 @@ void main() {
           'mini_player_height': 220,
           'mini_player_opacity': 0.9,
           'global_shortcut': 'Ctrl+Shift+N',
+          'vault_path': null,
+          'vault_setup_completed': 0,
         });
       } finally {
         await database.close();
@@ -427,7 +604,7 @@ void main() {
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 9);
+        expect(await database.getVersion(), 11);
         expect(
           (await database.query('notes')).single['markdown'],
           'Preserve this note.',
@@ -519,11 +696,17 @@ void main() {
       await database.execute('DROP TABLE app_settings');
       await database.execute('ALTER TABLE projects DROP COLUMN view_mode');
       await database.execute('PRAGMA user_version = 2');
+      final versionTwoBackupPath = p.join(
+        temporaryDirectory.path,
+        'version-two-before-upgrade.sqlite',
+      );
+      final legacyDatabasePath = database.path;
       await database.close();
+      await File(legacyDatabasePath).copy(versionTwoBackupPath);
 
       database = await localDatabase.open();
       try {
-        expect(await database.getVersion(), 9);
+        expect(await database.getVersion(), 11);
         expect(
           (await database.query('tasks', columns: ['title'])).single['title'],
           'Version-two task',
@@ -550,22 +733,21 @@ void main() {
           'mini_player_height': 220,
           'mini_player_opacity': 0.9,
           'global_shortcut': 'Ctrl+Shift+N',
+          'vault_path': null,
+          'vault_setup_completed': 0,
         });
         expect(
           (await temporaryDirectory.list().toList()).whereType<File>().where(
             (file) => file.path.contains('backup-v2-to-v3-'),
           ),
-          hasLength(1),
+          isEmpty,
         );
 
-        final versionTwoBackup = (await temporaryDirectory.list().toList())
-            .whereType<File>()
-            .singleWhere((file) => file.path.contains('backup-v2-to-v3-'));
         await database.update('app_settings', {
           'theme_preference': 'dark',
         }, where: 'id = 1');
         await localDatabase.restoreBackup(
-          versionTwoBackup.path,
+          versionTwoBackupPath,
           database: database,
         );
         expect(
@@ -640,7 +822,7 @@ void main() {
 
     database = await localDatabase.open();
     try {
-      expect(await database.getVersion(), 9);
+      expect(await database.getVersion(), 11);
       expect((await database.query('app_settings')).single, {
         'id': 1,
         'theme_preference': 'dark',
@@ -651,16 +833,18 @@ void main() {
         'mini_player_height': 220,
         'mini_player_opacity': 0.9,
         'global_shortcut': 'Ctrl+Shift+N',
+        'vault_path': null,
+        'vault_setup_completed': 0,
       });
       final migrationBackups = (await temporaryDirectory.list().toList())
           .whereType<File>()
           .where((file) => file.path.contains('backup-v3-to-v4-'));
-      expect(migrationBackups, hasLength(1));
+      expect(migrationBackups, isEmpty);
       expect(
         (await temporaryDirectory.list().toList()).whereType<File>().where(
           (file) => file.path.contains('backup-v4-to-v5-'),
         ),
-        hasLength(1),
+        isEmpty,
       );
     } finally {
       await database.close();
@@ -691,7 +875,7 @@ void main() {
 
     database = await localDatabase.open();
     try {
-      expect(await database.getVersion(), 9);
+      expect(await database.getVersion(), 11);
       expect((await database.query('app_settings')).single, {
         'id': 1,
         'theme_preference': 'dark',
@@ -702,6 +886,8 @@ void main() {
         'mini_player_height': 220,
         'mini_player_opacity': 0.75,
         'global_shortcut': 'Ctrl+Shift+N',
+        'vault_path': null,
+        'vault_setup_completed': 0,
       });
     } finally {
       await database.close();
@@ -752,6 +938,8 @@ void main() {
           'mini_player_height': 220,
           'mini_player_opacity': 0.9,
           'global_shortcut': 'Ctrl+Shift+N',
+          'vault_path': null,
+          'vault_setup_completed': 0,
         });
 
         const schemaOneTables = [
@@ -798,6 +986,8 @@ void main() {
           'mini_player_height': 220,
           'mini_player_opacity': 0.9,
           'global_shortcut': 'Ctrl+Shift+N',
+          'vault_path': null,
+          'vault_setup_completed': 0,
         });
       } finally {
         await database.close();
@@ -852,19 +1042,7 @@ void main() {
           .whereType<File>()
           .where((file) => file.path.contains('backup-v0-to-v1-'))
           .toList();
-      expect(migrationBackups, hasLength(1));
-
-      final backupDatabase = await databaseFactoryFfi.openDatabase(
-        migrationBackups.single.path,
-      );
-      try {
-        expect(await backupDatabase.getVersion(), 0);
-        expect(await backupDatabase.query('projects'), [
-          {'name': 'keep me'},
-        ]);
-      } finally {
-        await backupDatabase.close();
-      }
+      expect(migrationBackups, isEmpty);
     },
   );
 

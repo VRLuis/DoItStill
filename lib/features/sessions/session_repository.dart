@@ -34,7 +34,7 @@ class SessionRecord {
   });
 
   final int id;
-  final int? taskId;
+  final String? taskId;
   final String taskTitle;
   final SessionMode mode;
   final SessionStatus status;
@@ -54,7 +54,7 @@ class SessionRecord {
 
   factory SessionRecord.fromRow(Map<String, Object?> row) => SessionRecord(
     id: row['id']! as int,
-    taskId: row['task_id'] as int?,
+    taskId: row['task_id'] as String?,
     taskTitle: row['task_title']! as String,
     mode: SessionMode.fromDatabaseValue(row['mode']! as String),
     status: SessionStatus.values.byName(row['status']! as String),
@@ -73,14 +73,14 @@ class SessionRecord {
 abstract interface class SessionStore {
   Future<SessionRecord?> getActiveSession();
 
-  Future<List<SessionRecord>> getSessionsForTask(int taskId);
+  Future<List<SessionRecord>> getSessionsForTask(String taskId);
 
   Future<List<SessionRecord>> getRecentSessions({int limit = 8});
 
   Future<int> getCompletedPomodoroWorkSessionCount();
 
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,
@@ -123,7 +123,7 @@ class SessionRepository implements SessionStore {
       });
 
   @override
-  Future<List<SessionRecord>> getSessionsForTask(int taskId) =>
+  Future<List<SessionRecord>> getSessionsForTask(String taskId) =>
       _localDatabase.read(_database, (executor) async {
         final rows = await executor.query(
           'sessions',
@@ -167,7 +167,7 @@ class SessionRepository implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

@@ -56,7 +56,7 @@ class SessionCoordinator {
 
   Future<SessionRecord?> getActiveSession() => _sessionStore.getActiveSession();
 
-  Future<List<SessionRecord>> getSessionsForTask(int taskId) =>
+  Future<List<SessionRecord>> getSessionsForTask(String taskId) =>
       _sessionStore.getSessionsForTask(taskId);
 
   Future<List<SessionRecord>> getRecentSessions({int limit = 8}) =>
@@ -68,7 +68,7 @@ class SessionCoordinator {
       _settingsStore.save(settings);
 
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

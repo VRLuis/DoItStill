@@ -192,7 +192,7 @@ void main() {
     await coordinator.initialize();
     await coordinator.waitForAdapterInitialization();
     final session = await sessionCoordinator.startSession(
-      taskId: 7,
+      taskId: 'task-7',
       taskTitle: 'Write report',
       mode: SessionMode.stopwatch,
     );
@@ -232,7 +232,7 @@ void main() {
       await coordinator.setNotificationsEnabled(true);
 
       final session = await sessionCoordinator.startSession(
-        taskId: 3,
+        taskId: 'task-3',
         taskTitle: 'Plan sprint',
         mode: SessionMode.stopwatch,
       );
@@ -286,7 +286,7 @@ void main() {
     await coordinator.waitForAdapterInitialization();
 
     await sessionCoordinator.startSession(
-      taskId: 11,
+      taskId: 'task-11',
       taskTitle: 'Private task name',
       mode: SessionMode.pomodoroWork,
     );
@@ -297,7 +297,7 @@ void main() {
 
     await coordinator.setNotificationsEnabled(true);
     await sessionCoordinator.startSession(
-      taskId: 12,
+      taskId: 'task-12',
       taskTitle: 'Another private task',
       mode: SessionMode.pomodoroWork,
     );
@@ -315,7 +315,7 @@ void main() {
     expect(notificationPreferenceStore.enabled, isTrue);
 
     await sessionCoordinator.startSession(
-      taskId: 14,
+      taskId: 'task-14',
       taskTitle: 'Break session',
       mode: SessionMode.shortBreak,
     );
@@ -332,7 +332,7 @@ void main() {
     await coordinator.waitForAdapterInitialization();
     await coordinator.setNotificationsEnabled(true);
     await sessionCoordinator.startSession(
-      taskId: 13,
+      taskId: 'task-13',
       taskTitle: 'Recovered task',
       mode: SessionMode.pomodoroWork,
     );
@@ -353,7 +353,7 @@ void main() {
       await coordinator.waitForAdapterInitialization();
 
       final session = await sessionCoordinator.startSession(
-        taskId: 9,
+        taskId: 'task-9',
         taskTitle: 'Review notes',
         mode: SessionMode.stopwatch,
       );
@@ -552,7 +552,7 @@ class _MemorySessionStore implements SessionStore {
   }
 
   @override
-  Future<List<SessionRecord>> getSessionsForTask(int taskId) async =>
+  Future<List<SessionRecord>> getSessionsForTask(String taskId) async =>
       sessions.where((session) => session.taskId == taskId).toList();
 
   @override
@@ -570,7 +570,7 @@ class _MemorySessionStore implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,
