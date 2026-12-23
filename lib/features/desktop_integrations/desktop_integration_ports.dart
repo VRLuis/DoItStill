@@ -1,12 +1,6 @@
 import '../sessions/session_coordinator.dart';
-import '../preferences/mini_player_preferences.dart';
 
-enum DesktopIntegrationCapability {
-  notifications,
-  miniPlayer,
-  systemTray,
-  globalShortcut,
-}
+enum DesktopIntegrationCapability { notifications, systemTray, globalShortcut }
 
 enum DesktopIntegrationStatus { initializing, available, unavailable, failed }
 
@@ -33,8 +27,6 @@ class DesktopCapabilityState {
 
 enum DesktopNotificationAction { snoozeTwoMinutes, skip }
 
-enum MiniPlayerAction { pause, resume, close }
-
 enum SystemTrayAction { open, pauseResume, quit }
 
 abstract interface class NotificationPort {
@@ -43,26 +35,6 @@ abstract interface class NotificationPort {
   });
 
   Future<void> showWorkCompletion();
-
-  Future<void> dispose();
-}
-
-abstract interface class MiniPlayerPort {
-  Future<DesktopCapabilityState> initialize({
-    required Future<void> Function(MiniPlayerAction action) onAction,
-    required Future<void> Function(MiniPlayerPreferences preferences)
-    onPreferencesChanged,
-    required MiniPlayerPreferences initialPreferences,
-    required bool isDarkTheme,
-  });
-
-  Future<void> updateSessionState(SessionStateSnapshot state);
-
-  Future<void> updateTheme(bool isDarkTheme);
-
-  Future<void> open();
-
-  Future<void> close();
 
   Future<void> dispose();
 }

@@ -1,6 +1,6 @@
 # Floating Mini Player
 
-- **Status:** MVP.
+- **Status:** Deferred; not included in the current MVP.
 - **Goal:** Show task context and the timer in a compact window that remains visible while working in other applications.
 - **Dependencies:** timer and focus sessions; operating system window integration.
 
@@ -19,10 +19,8 @@
 
 ## Verification Status
 
-- Automated tests cover configuration parsing, player controls and states, and
-  preference persistence. Native child-window lifecycle, geometry, opacity, and
-  always-on-top behavior remain unverified on Windows 11 and Fedora KDE
-  X11/Wayland.
+- The application implementation has been removed. Windows and Fedora KDE
+  X11/Wayland behavior remains unverified if this feature is reintroduced.
 
 ## Confirmed Decisions
 

@@ -1,17 +1,94 @@
 import 'dart:ui' show Tristate;
 
-import 'package:do_right_now/app/main_shell.dart';
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/sessions/session_coordinator.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
-import 'package:do_right_now/features/sessions/session_settings_repository.dart';
-import 'package:do_right_now/features/tasks/task_repository.dart';
-import 'package:do_right_now/features/tasks/task_workspace.dart';
+import 'package:do_it_still/app/main_shell.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/sessions/session_coordinator.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/sessions/session_settings_repository.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/tasks/task_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets(
+    'Markdown task editor provides split, preview and formatting views',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 1000));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final taskRepository = _MemoryTaskStore();
+      await taskRepository.createTask(title: 'Markdown editor task');
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: TaskWorkspace(
+              taskRepository: taskRepository,
+              sessionCoordinator: _coordinator(_MemorySessionStore()),
+            ),
+          ),
+        ),
+      );
+      await _pumpUntil(tester, find.text('Markdown editor task'));
+      await tester.tap(find.text('Markdown editor task').first);
+      await _pumpUntil(tester, find.byKey(const Key('task-note-field')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Split'), findsOneWidget);
+      expect(find.byKey(const Key('note-markdown-preview')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('task-note-field')),
+        '# Markdown editor preview\n- [ ] Preview checkbox\nA **focused** note.',
+      );
+      await tester.pump();
+      final previewCheckbox = find.descendant(
+        of: find.byKey(const Key('markdown-checklist-item-1')),
+        matching: find.byType(Checkbox),
+      );
+      await tester.ensureVisible(previewCheckbox);
+      await tester.pumpAndSettle();
+      await tester.tap(previewCheckbox);
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('task-note-field')))
+            .controller!
+            .text,
+        contains('- [x] Preview checkbox'),
+      );
+      await tester.ensureVisible(find.text('Preview'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Preview'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('task-note-field')), findsNothing);
+      expect(find.text('Markdown editor preview'), findsOneWidget);
+
+      await tester.tap(find.text('Write'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('task-note-field')),
+        'focused',
+      );
+      tester
+          .widget<TextField>(find.byKey(const Key('task-note-field')))
+          .controller!
+          .selection = const TextSelection(
+        baseOffset: 0,
+        extentOffset: 7,
+      );
+      await tester.tap(find.byKey(const Key('note-format-bold')));
+      await tester.pump();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('task-note-field')))
+            .controller!
+            .text,
+        '**focused**',
+      );
+    },
+  );
+
   testWidgets('header timer follows the active session and toggles pause', (
     tester,
   ) async {
@@ -99,6 +176,92 @@ void main() {
     await tester.tap(find.byKey(const Key('task-details-close')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('task-details-dialog')), findsNothing);
+  });
+
+  testWidgets('refreshes task content when the vault refresh action is used', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final task = await taskRepository.createTask(title: 'Before external edit');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Before external edit'));
+
+    taskRepository.tasks[0] = TaskRecord(
+      id: task.id,
+      title: 'After external edit',
+      statusId: task.statusId,
+      statusName: task.statusName,
+      priority: task.priority,
+      note: 'Updated Markdown note',
+      isArchived: false,
+    );
+    await tester.tap(find.byKey(const Key('task-refresh-button')));
+    await _pumpUntil(tester, find.text('After external edit'));
+    expect(find.text('Before external edit'), findsNothing);
+  });
+
+  testWidgets('keeps task details selected by stable ID after refresh', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final taskRepository = _MemoryTaskStore();
+    final task = await taskRepository.createTask(title: 'Selected task');
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TaskWorkspace(
+            taskRepository: taskRepository,
+            sessionCoordinator: _coordinator(_MemorySessionStore()),
+          ),
+        ),
+      ),
+    );
+    await _pumpUntil(tester, find.text('Selected task'));
+    await tester.tap(find.text('Selected task').first);
+    await _pumpUntil(tester, find.byKey(const Key('task-details-dialog')));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('task-title-field')))
+          .controller!
+          .text,
+      'Selected task',
+    );
+
+    taskRepository.tasks[0] = TaskRecord(
+      id: task.id,
+      title: 'Edited outside the app',
+      statusId: task.statusId,
+      statusName: task.statusName,
+      priority: task.priority,
+      note: 'External note update',
+      isArchived: false,
+    );
+    await tester.tap(find.byKey(const Key('task-details-refresh')));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const Key('task-title-field')))
+          .controller!
+          .text,
+      'Edited outside the app',
+    );
+    expect(find.byKey(const Key('task-details-dialog')), findsOneWidget);
   });
 
   testWidgets(
@@ -224,7 +387,7 @@ void main() {
       noteMarkdown,
     );
     await tester.pump();
-    expect(find.text('Preview'), findsNothing);
+    expect(find.text('Preview'), findsOneWidget);
     expect(find.text('Save note'), findsNothing);
     await tester.pump(const Duration(milliseconds: 600));
     await tester.pump();
@@ -492,9 +655,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Quick play task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -518,7 +681,7 @@ void main() {
 
     await tester.tap(quickPlayButton);
     await tester.pumpAndSettle();
-    final firstSession = sessionRepository.getSessions(1).single;
+    final firstSession = sessionRepository.getSessions('1').single;
     expect(firstSession.status, SessionStatus.running);
     expect(find.text('Started Quick play task.'), findsOneWidget);
 
@@ -529,9 +692,9 @@ void main() {
       find.text('Timer already running for Quick play task.'),
       findsOneWidget,
     );
-    expect(sessionRepository.getSessions(1), hasLength(1));
+    expect(sessionRepository.getSessions('1'), hasLength(1));
     expect(sessionRepository.activeSession?.id, firstSession.id);
-    expect(sessionRepository.activeSession?.taskId, 1);
+    expect(sessionRepository.activeSession?.taskId, '1');
     expect(sessionRepository.activeSession?.status, SessionStatus.running);
   });
 
@@ -543,9 +706,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Keyboard task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -586,7 +749,7 @@ void main() {
 
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
-    expect(sessionRepository.activeSession?.taskId, 1);
+    expect(sessionRepository.activeSession?.taskId, '1');
     semantics.dispose();
   });
 
@@ -598,9 +761,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Paused quick play task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -609,7 +772,7 @@ void main() {
       );
     final sessionRepository = _MemorySessionStore();
     final pausedSession = await sessionRepository.startSession(
-      taskId: 1,
+      taskId: '1',
       taskTitle: 'Paused quick play task',
       mode: SessionMode.stopwatch,
     );
@@ -646,18 +809,18 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.addAll([
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Paused task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
           isArchived: false,
         ),
         const TaskRecord(
-          id: 2,
+          id: '2',
           title: 'Quick play target',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -666,7 +829,7 @@ void main() {
       ]);
     final sessionRepository = _MemorySessionStore();
     final pausedSession = await sessionRepository.startSession(
-      taskId: 1,
+      taskId: '1',
       taskTitle: 'Paused task',
       mode: SessionMode.stopwatch,
     );
@@ -690,17 +853,17 @@ void main() {
     expect(find.text('Start a session for another task?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(sessionRepository.activeSession?.taskId, 1);
-    expect(sessionRepository.getSessions(2), isEmpty);
+    expect(sessionRepository.activeSession?.taskId, '1');
+    expect(sessionRepository.getSessions('2'), isEmpty);
 
     await tester.tap(quickPlayButton);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start session'));
     await tester.pumpAndSettle();
 
-    expect(sessionRepository.getSessions(1), hasLength(1));
-    expect(sessionRepository.getSessions(2), hasLength(1));
-    expect(sessionRepository.activeSession?.taskId, 2);
+    expect(sessionRepository.getSessions('1'), hasLength(1));
+    expect(sessionRepository.getSessions('2'), hasLength(1));
+    expect(sessionRepository.activeSession?.taskId, '2');
     expect(sessionRepository.activeSession?.status, SessionStatus.running);
 
     await tester.tap(find.byKey(const Key('task-quick-play-1')));
@@ -709,9 +872,9 @@ void main() {
       find.text('Pause or finish the running session before starting another.'),
       findsOneWidget,
     );
-    expect(sessionRepository.getSessions(1), hasLength(1));
-    expect(sessionRepository.getSessions(2), hasLength(1));
-    expect(sessionRepository.activeSession?.taskId, 2);
+    expect(sessionRepository.getSessions('1'), hasLength(1));
+    expect(sessionRepository.getSessions('2'), hasLength(1));
+    expect(sessionRepository.activeSession?.taskId, '2');
     expect(sessionRepository.activeSession?.status, SessionStatus.running);
   });
 
@@ -792,7 +955,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(taskRepository.tasks.single.title, 'Initial title');
 
-      await tester.tap(find.text('TASK DETAILS'));
+      await tester.tap(find.text('Properties'));
       await tester.pumpAndSettle();
       expect(taskRepository.tasks.single.title, 'Review roadmap');
 
@@ -980,9 +1143,9 @@ void main() {
       final taskRepository = _MemoryTaskStore()
         ..tasks.add(
           const TaskRecord(
-            id: 1,
+            id: '1',
             title: 'Focus task',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.medium,
             note: '',
@@ -1095,7 +1258,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(sessionRepository.activeSession, isNull);
       expect(
-        sessionRepository.getSessions(1).single.status,
+        sessionRepository.getSessions('1').single.status,
         SessionStatus.completed,
       );
       expect(
@@ -1119,9 +1282,9 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(1280, 1800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       TaskRecord task(int id, String title) => TaskRecord(
-        id: id,
+        id: id.toString(),
         title: title,
-        statusId: 1,
+        statusId: 'status-1',
         statusName: 'To do',
         priority: TaskPriority.medium,
         note: '',
@@ -1165,7 +1328,7 @@ void main() {
       await tester.tap(find.text('Second task').last);
       await tester.pumpAndSettle();
       expect(sessionRepository.activeSession?.status, SessionStatus.paused);
-      expect(sessionRepository.activeSession?.taskId, 1);
+      expect(sessionRepository.activeSession?.taskId, '1');
       await tester.scrollUntilVisible(
         find.text('Start for this task'),
         100,
@@ -1184,12 +1347,12 @@ void main() {
       expect(find.text('Start a session for another task?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(sessionRepository.getSessions(1), hasLength(1));
+      expect(sessionRepository.getSessions('1'), hasLength(1));
       expect(
-        sessionRepository.getSessions(1).single.status,
+        sessionRepository.getSessions('1').single.status,
         SessionStatus.paused,
       );
-      expect(sessionRepository.getSessions(2), isEmpty);
+      expect(sessionRepository.getSessions('2'), isEmpty);
 
       await tester.scrollUntilVisible(
         find.text('Start for this task'),
@@ -1200,7 +1363,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Start session').last);
       await _pumpUntil(tester, find.text('Pause'));
-      expect(sessionRepository.getSessions(2), hasLength(1));
+      expect(sessionRepository.getSessions('2'), hasLength(1));
 
       await tester.scrollUntilVisible(
         find.text('Discard'),
@@ -1212,7 +1375,7 @@ void main() {
       expect(find.text('Discard this session?'), findsOneWidget);
       await tester.tap(find.text('Keep session'));
       await tester.pumpAndSettle();
-      expect(sessionRepository.getSessions(2), hasLength(1));
+      expect(sessionRepository.getSessions('2'), hasLength(1));
 
       await tester.scrollUntilVisible(
         find.text('Discard'),
@@ -1223,9 +1386,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Discard').last);
       await _pumpUntil(tester, find.text('Resume'));
-      expect(sessionRepository.getSessions(2), isEmpty);
+      expect(sessionRepository.getSessions('2'), isEmpty);
       expect(
-        sessionRepository.getSessions(1).single.status,
+        sessionRepository.getSessions('1').single.status,
         SessionStatus.paused,
       );
     },
@@ -1285,9 +1448,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Scaled details task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -1323,7 +1486,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('task editor groups its key controls in the details header', (
+  testWidgets('task editor groups properties above its notes canvas', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(1280, 1000));
@@ -1331,9 +1494,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Review launch plan',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -1363,20 +1526,31 @@ void main() {
       ),
       findsOneWidget,
     );
+    final propertiesPanel = find.byKey(const Key('task-properties-panel'));
+    expect(propertiesPanel, findsOneWidget);
     expect(
       find.descendant(
-        of: editorHeader,
+        of: propertiesPanel,
         matching: find.byKey(const Key('task-status-dropdown')),
       ),
       findsOneWidget,
     );
     expect(
       find.descendant(
-        of: editorHeader,
+        of: propertiesPanel,
         matching: find.byKey(const Key('task-priority-dropdown')),
       ),
       findsOneWidget,
     );
+    expect(find.byKey(const Key('task-note-canvas')), findsOneWidget);
+
+    await tester.tap(find.text('Properties'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-status-dropdown')), findsNothing);
+    expect(find.byKey(const Key('task-note-field')), findsOneWidget);
+    await tester.tap(find.text('Properties'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('task-status-dropdown')), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('task-actions-menu')));
     await tester.pumpAndSettle();
@@ -1393,7 +1567,7 @@ void main() {
     final completedTask = await taskRepository.createTask(
       title: 'Remove completed task',
     );
-    await taskRepository.updateTask(completedTask.id, statusId: 3);
+    await taskRepository.updateTask(completedTask.id, statusId: 'status-3');
 
     await tester.pumpWidget(
       MaterialApp(
@@ -1482,9 +1656,9 @@ void main() {
     final taskRepository = _MemoryTaskStore(failWrites: true)
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Existing task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -1532,9 +1706,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Organize task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1578,7 +1752,12 @@ void main() {
     expect(partiallySavedTask.projectName, 'Launch');
     expect(partiallySavedTask.tags, isEmpty);
 
-    await tester.tap(find.text('Schedule and organization'));
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('task-note-field')),
+      100,
+      scrollable: _taskDetailsScrollable(),
+    );
+    await tester.tap(find.byKey(const Key('task-note-field')));
     await tester.pumpAndSettle();
     final savedTask = taskRepository.tasks.single;
     expect(savedTask.projectName, 'Launch');
@@ -1604,9 +1783,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.addAll([
         TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Due today',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1616,9 +1795,9 @@ void main() {
           tags: const ['Design'],
         ),
         TaskRecord(
-          id: 2,
+          id: '2',
           title: 'Due upcoming',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1628,9 +1807,9 @@ void main() {
           tags: const ['Release'],
         ),
         TaskRecord(
-          id: 3,
+          id: '3',
           title: 'Overdue task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1640,9 +1819,9 @@ void main() {
           tags: const ['Design'],
         ),
         TaskRecord(
-          id: 4,
+          id: '4',
           title: 'Low priority task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.low,
           note: '',
@@ -1735,9 +1914,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.addAll([
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Completed task',
-          statusId: 3,
+          statusId: 'status-3',
           statusName: 'Done',
           priority: TaskPriority.medium,
           note: '',
@@ -1745,9 +1924,9 @@ void main() {
           projectName: 'Completed project',
         ),
         const TaskRecord(
-          id: 2,
+          id: '2',
           title: 'Project task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -1802,36 +1981,36 @@ void main() {
       final taskRepository = _MemoryTaskStore()
         ..tasks.addAll([
           const TaskRecord(
-            id: 1,
+            id: '1',
             title: 'Finish first',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.high,
             note: '',
             isArchived: false,
           ),
           const TaskRecord(
-            id: 2,
+            id: '2',
             title: 'Keep working',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.low,
             note: '',
             isArchived: false,
           ),
           const TaskRecord(
-            id: 3,
+            id: '3',
             title: 'Medium priority work',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.medium,
             note: '',
             isArchived: false,
           ),
           const TaskRecord(
-            id: 4,
+            id: '4',
             title: 'No priority work',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.none,
             note: '',
@@ -1924,9 +2103,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.addAll([
         const TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Beta work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1934,9 +2113,9 @@ void main() {
           projectName: 'Beta',
         ),
         const TaskRecord(
-          id: 2,
+          id: '2',
           title: 'Alpha work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
@@ -1974,9 +2153,9 @@ void main() {
       final taskRepository = _MemoryTaskStore()
         ..tasks.add(
           const TaskRecord(
-            id: 1,
+            id: '1',
             title: 'Pomodoro target',
-            statusId: 1,
+            statusId: 'status-1',
             statusName: 'To do',
             priority: TaskPriority.medium,
             note: '',
@@ -2001,7 +2180,9 @@ void main() {
       await _pumpUntil(tester, taskSelector);
 
       expect(
-        tester.widget<DropdownButtonFormField<int?>>(taskSelector).initialValue,
+        tester
+            .widget<DropdownButtonFormField<String?>>(taskSelector)
+            .initialValue,
         isNull,
       );
       expect(
@@ -2036,7 +2217,7 @@ void main() {
       await tester.tap(find.text('Start session').last);
       await tester.pumpAndSettle();
 
-      expect(sessionRepository.activeSession?.taskId, 1);
+      expect(sessionRepository.activeSession?.taskId, '1');
       await sessionCoordinator.dispose();
     },
   );
@@ -2050,27 +2231,27 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.addAll([
         TaskRecord(
-          id: 1,
+          id: '1',
           title: 'High priority work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.high,
           note: '',
           isArchived: false,
         ),
         TaskRecord(
-          id: 2,
+          id: '2',
           title: 'Undated inbox work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
           isArchived: false,
         ),
         TaskRecord(
-          id: 3,
+          id: '3',
           title: 'Project work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.low,
           note: '',
@@ -2078,9 +2259,9 @@ void main() {
           projectName: 'Launch',
         ),
         TaskRecord(
-          id: 4,
+          id: '4',
           title: 'Due today work',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -2088,9 +2269,9 @@ void main() {
           dueDate: DateTime(today.year, today.month, today.day),
         ),
         const TaskRecord(
-          id: 5,
+          id: '5',
           title: 'Completed work',
-          statusId: 3,
+          statusId: 'status-3',
           statusName: 'Done',
           priority: TaskPriority.medium,
           note: '',
@@ -2102,7 +2283,7 @@ void main() {
     );
     final sessionStore = _MemorySessionStore();
     final recentSession = await sessionStore.startSession(
-      taskId: 2,
+      taskId: '2',
       taskTitle: 'Undated inbox work',
       mode: SessionMode.stopwatch,
     );
@@ -2176,9 +2357,9 @@ void main() {
     final taskRepository = _MemoryTaskStore()
       ..tasks.add(
         TaskRecord(
-          id: 1,
+          id: '1',
           title: 'Continuity task',
-          statusId: 1,
+          statusId: 'status-1',
           statusName: 'To do',
           priority: TaskPriority.medium,
           note: '',
@@ -2188,7 +2369,7 @@ void main() {
       );
     final sessionStore = _MemorySessionStore();
     await sessionStore.startSession(
-      taskId: 1,
+      taskId: '1',
       taskTitle: 'Continuity task',
       mode: SessionMode.stopwatch,
     );
@@ -2241,7 +2422,7 @@ void main() {
       note,
     );
     final activeSession = await sessionStore.getActiveSession();
-    expect(activeSession?.taskId, 1);
+    expect(activeSession?.taskId, '1');
     expect(activeSession?.status, SessionStatus.running);
   });
 }
@@ -2268,9 +2449,9 @@ class _MemoryTaskStore implements TaskStore {
   final bool failReads;
   final bool failWrites;
   final statuses = const [
-    TaskStatus(id: 1, name: 'To do', sortOrder: 0),
-    TaskStatus(id: 2, name: 'In progress', sortOrder: 1),
-    TaskStatus(id: 3, name: 'Done', sortOrder: 2),
+    TaskStatus(id: 'status-1', name: 'To do', sortOrder: 0),
+    TaskStatus(id: 'status-2', name: 'In progress', sortOrder: 1),
+    TaskStatus(id: 'status-3', name: 'Done', sortOrder: 2),
   ];
   final tasks = <TaskRecord>[];
   final projects = <ProjectRecord>[];
@@ -2278,6 +2459,9 @@ class _MemoryTaskStore implements TaskStore {
   var _nextId = 1;
   var _nextProjectId = 1;
   var _nextProjectSectionId = 1;
+
+  @override
+  Future<void> refresh() async {}
 
   @override
   Future<List<ProjectRecord>> getProjects() async {
@@ -2313,7 +2497,7 @@ class _MemoryTaskStore implements TaskStore {
 
   @override
   Future<void> updateProjectView(
-    int projectId, {
+    String projectId, {
     required ProjectViewMode viewMode,
   }) async {
     _throwWriteError();
@@ -2330,7 +2514,7 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> deleteProject(int projectId) async {
+  Future<void> deleteProject(String projectId) async {
     _throwWriteError();
     final project = projects.where((item) => item.id == projectId).firstOrNull;
     if (project == null) {
@@ -2358,12 +2542,13 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<List<ProjectSectionRecord>> getProjectSections(int projectId) async =>
-      _sectionsFor(projectId);
+  Future<List<ProjectSectionRecord>> getProjectSections(
+    String projectId,
+  ) async => _sectionsFor(projectId);
 
   @override
   Future<ProjectSectionRecord> createProjectSection({
-    required int projectId,
+    required String projectId,
     required String name,
   }) async {
     final trimmedName = name.trim();
@@ -2376,7 +2561,7 @@ class _MemoryTaskStore implements TaskStore {
     }
     final sections = _sectionsFor(projectId);
     final section = ProjectSectionRecord(
-      id: _nextProjectSectionId++,
+      id: 'section-${_nextProjectSectionId++}',
       projectId: projectId,
       name: trimmedName,
       sortOrder: sections.length,
@@ -2387,7 +2572,7 @@ class _MemoryTaskStore implements TaskStore {
 
   @override
   Future<void> updateProjectSection(
-    int sectionId, {
+    String sectionId, {
     required String name,
   }) async {
     _throwWriteError();
@@ -2438,8 +2623,8 @@ class _MemoryTaskStore implements TaskStore {
 
   @override
   Future<void> deleteProjectSection(
-    int sectionId, {
-    int? moveTasksToSectionId,
+    String sectionId, {
+    String? moveTasksToSectionId,
   }) async {
     _throwWriteError();
     final section = projectSections
@@ -2504,12 +2689,15 @@ class _MemoryTaskStore implements TaskStore {
     if (!createIfMissing) {
       throw StateError('The selected project does not exist.');
     }
-    final project = ProjectRecord(id: _nextProjectId++, name: normalizedName);
+    final project = ProjectRecord(
+      id: 'project-${_nextProjectId++}',
+      name: normalizedName,
+    );
     projects.add(project);
     for (final sectionName in ['To do', 'In progress', 'Done']) {
       projectSections.add(
         ProjectSectionRecord(
-          id: _nextProjectSectionId++,
+          id: 'section-${_nextProjectSectionId++}',
           projectId: project.id,
           name: sectionName,
           sortOrder: projectSections
@@ -2521,7 +2709,7 @@ class _MemoryTaskStore implements TaskStore {
     return project;
   }
 
-  List<ProjectSectionRecord> _sectionsFor(int projectId) => projectSections
+  List<ProjectSectionRecord> _sectionsFor(String projectId) => projectSections
       .where((section) => section.projectId == projectId)
       .toList(growable: false);
 
@@ -2542,21 +2730,23 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<TaskRecord?> getTask(int taskId) async => _findTask(taskId);
+  Future<TaskRecord?> getTask(String taskId) async => _findTask(taskId);
 
   @override
   Future<TaskRecord> createTask({
     required String title,
     String note = '',
-    int? statusId,
+    String? statusId,
     TaskPriority priority = TaskPriority.medium,
     DateTime? dueDate,
     String? projectName,
-    int? projectId,
-    int? projectSectionId,
+    String? projectId,
+    String? projectSectionId,
   }) async {
     _throwWriteError();
-    final status = statuses.firstWhere((item) => item.id == (statusId ?? 1));
+    final status = statuses.firstWhere(
+      (item) => item.id == (statusId ?? statuses.first.id),
+    );
     final project = projectId != null
         ? projects.firstWhere((item) => item.id == projectId)
         : projectName == null
@@ -2572,7 +2762,7 @@ class _MemoryTaskStore implements TaskStore {
         : _sectionsFor(project.id)
               .firstWhere((item) => item.id == projectSectionId);
     final task = TaskRecord(
-      id: _nextId++,
+      id: 'task-${_nextId++}',
       title: title.trim(),
       statusId: status.id,
       statusName: status.name,
@@ -2593,9 +2783,9 @@ class _MemoryTaskStore implements TaskStore {
 
   @override
   Future<void> updateTask(
-    int taskId, {
+    String taskId, {
     String? title,
-    int? statusId,
+    String? statusId,
     TaskPriority? priority,
     DateTime? dueDate,
     bool clearDueDate = false,
@@ -2603,7 +2793,7 @@ class _MemoryTaskStore implements TaskStore {
     bool clearReminderAt = false,
     String? projectName,
     bool clearProject = false,
-    int? projectSectionId,
+    String? projectSectionId,
     List<String>? tags,
   }) async {
     _throwWriteError();
@@ -2662,7 +2852,7 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> saveNote(int taskId, String markdown) async {
+  Future<void> saveNote(String taskId, String markdown) async {
     _throwWriteError();
     final taskIndex = tasks.indexWhere((item) => item.id == taskId);
     if (taskIndex < 0) {
@@ -2688,7 +2878,7 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> setArchived(int taskId, {required bool archived}) async {
+  Future<void> setArchived(String taskId, {required bool archived}) async {
     _throwWriteError();
     final index = tasks.indexWhere((task) => task.id == taskId);
     if (index < 0) {
@@ -2714,7 +2904,7 @@ class _MemoryTaskStore implements TaskStore {
   }
 
   @override
-  Future<void> deleteTask(int taskId) async {
+  Future<void> deleteTask(String taskId) async {
     _throwWriteError();
     tasks.removeWhere((task) => task.id == taskId);
   }
@@ -2728,7 +2918,7 @@ class _MemoryTaskStore implements TaskStore {
     }
   }
 
-  TaskRecord? _findTask(int taskId) {
+  TaskRecord? _findTask(String taskId) {
     for (final task in tasks) {
       if (task.id == taskId) {
         return task;
@@ -2765,7 +2955,7 @@ class _MemorySessionStore implements SessionStore {
     return null;
   }
 
-  List<SessionRecord> getSessions(int taskId) => _sessions
+  List<SessionRecord> getSessions(String taskId) => _sessions
       .where((session) => session.taskId == taskId)
       .toList(growable: false);
 
@@ -2773,7 +2963,7 @@ class _MemorySessionStore implements SessionStore {
   Future<SessionRecord?> getActiveSession() async => activeSession;
 
   @override
-  Future<List<SessionRecord>> getSessionsForTask(int taskId) async =>
+  Future<List<SessionRecord>> getSessionsForTask(String taskId) async =>
       getSessions(taskId);
 
   @override
@@ -2797,7 +2987,7 @@ class _MemorySessionStore implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,

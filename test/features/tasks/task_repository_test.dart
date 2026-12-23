@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
-import 'package:do_right_now/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -322,7 +322,7 @@ void main() {
     expect(task.title, 'Review the release build');
     expect(task.note, 'Check the Linux package and verify startup.');
     final note = (await database.query('notes')).single;
-    expect(note['task_id'], task.id);
+    expect(note['task_id'], int.parse(task.id));
     expect(note['markdown'], 'Check the Linux package and verify startup.');
   });
 

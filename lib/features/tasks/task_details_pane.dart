@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../sessions/session_repository.dart';
+import 'markdown_note_editor_view.dart';
 import 'task_repository.dart';
 import 'task_title_shortcut_badge.dart';
 import 'task_title_shortcut_parser.dart';
@@ -10,6 +11,7 @@ enum TaskEditorAction { archive, delete }
 class TaskDetailsPane extends StatelessWidget {
   const TaskDetailsPane({
     required this.task,
+    this.taskDocumentLocation,
     required this.statuses,
     required this.titleController,
     required this.titleFocusNode,
@@ -39,6 +41,7 @@ class TaskDetailsPane extends StatelessWidget {
   });
 
   final TaskRecord? task;
+  final String? taskDocumentLocation;
   final List<TaskStatus> statuses;
   final TextEditingController titleController;
   final FocusNode titleFocusNode;
@@ -56,7 +59,7 @@ class TaskDetailsPane extends StatelessWidget {
   final ValueChanged<TaskEditorAction> onTaskAction;
   final VoidCallback onTaskFieldsChanged;
   final ValueChanged<TaskRecord> onSaveTaskFields;
-  final ValueChanged<int> onStatusChanged;
+  final ValueChanged<String> onStatusChanged;
   final ValueChanged<TaskPriority> onPriorityChanged;
   final VoidCallback onNoteChanged;
   final ValueChanged<TaskRecord> onSelectDueDate;
@@ -92,181 +95,332 @@ class TaskDetailsPane extends StatelessWidget {
       );
     }
 
-    final colorScheme = Theme.of(context).colorScheme;
     return SingleChildScrollView(
       key: const Key('task-details-scroll'),
-      padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildTaskHeader(context, selectedTask),
+              const SizedBox(height: 12),
+              _buildPropertiesPanel(context, selectedTask),
+              const SizedBox(height: 16),
+              _buildNoteBoard(context),
+              const SizedBox(height: 20),
+              _buildSessionHistory(context),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTaskHeader(BuildContext context, TaskRecord selectedTask) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const Key('task-editor-header'),
+      padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: colorScheme.outlineVariant)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Container(
-            key: const Key('task-editor-header'),
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colorScheme.outlineVariant),
-            ),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'TASK DETAILS',
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: colorScheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.1,
-                            ),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 520;
+              return Row(
+                children: [
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colorScheme.primaryContainer,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.description_outlined,
+                      size: 18,
+                      color: colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      taskDocumentLocation ?? 'Markdown task',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colorScheme.onSurface,
+                        fontFamily: 'monospace',
+                        fontWeight: FontWeight.w500,
                       ),
                     ),
-                    PopupMenuButton<TaskEditorAction>(
-                      key: const Key('task-actions-menu'),
-                      tooltip: 'Task actions',
-                      onSelected: onTaskAction,
-                      itemBuilder: (context) => [
-                        PopupMenuItem(
-                          value: TaskEditorAction.archive,
-                          child: Row(
-                            children: [
-                              Icon(
-                                selectedTask.isArchived
-                                    ? Icons.unarchive_outlined
-                                    : Icons.archive_outlined,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  selectedTask.isArchived
-                                      ? 'Restore task'
-                                      : 'Archive task',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const PopupMenuItem(
-                          value: TaskEditorAction.delete,
-                          child: Row(
-                            children: [
-                              Icon(Icons.delete_outline),
-                              SizedBox(width: 12),
-                              Expanded(
-                                child: Text(
-                                  'Delete permanently',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  key: const Key('task-title-field'),
-                  controller: titleController,
-                  focusNode: titleFocusNode,
-                  style: Theme.of(context).textTheme.headlineSmall
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                  decoration: const InputDecoration(
-                    labelText: 'Task title',
-                    floatingLabelBehavior: FloatingLabelBehavior.always,
                   ),
-                  textInputAction: TextInputAction.done,
-                  onChanged: (_) => onTaskFieldsChanged(),
-                  onSubmitted: (_) => onSaveTaskFields(selectedTask),
-                  onTapOutside: (_) => titleFocusNode.unfocus(),
-                ),
-                if (titleShortcuts.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Wrap(
-                    key: const Key('task-title-shortcut-badges'),
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: titleShortcuts
-                        .map(
-                          (shortcut) =>
-                              TaskTitleShortcutBadge(shortcut: shortcut),
-                        )
-                        .toList(),
+                  if (!compact) const SizedBox(width: 8),
+                  _buildSyncIndicator(context, compact: compact),
+                  PopupMenuButton<TaskEditorAction>(
+                    key: const Key('task-actions-menu'),
+                    tooltip: 'Task actions',
+                    onSelected: onTaskAction,
+                    itemBuilder: (context) => [
+                      PopupMenuItem(
+                        value: TaskEditorAction.archive,
+                        child: Row(
+                          children: [
+                            Icon(
+                              selectedTask.isArchived
+                                  ? Icons.unarchive_outlined
+                                  : Icons.archive_outlined,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                selectedTask.isArchived
+                                    ? 'Restore task'
+                                    : 'Archive task',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const PopupMenuItem(
+                        value: TaskEditorAction.delete,
+                        child: Row(
+                          children: [
+                            Icon(Icons.delete_outline),
+                            SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                'Delete permanently',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
                 ],
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: InputDecorator(
-                        decoration: const InputDecoration(labelText: 'Status'),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<int>(
-                            key: const Key('task-status-dropdown'),
-                            value: selectedTask.statusId,
-                            isExpanded: true,
-                            items: [
-                              for (final status in statuses)
-                                DropdownMenuItem(
-                                  value: status.id,
-                                  child: Text(status.name),
-                                ),
-                            ],
-                            onChanged: (statusId) {
-                              if (statusId != null) {
-                                onStatusChanged(statusId);
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Priority',
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<TaskPriority>(
-                            key: const Key('task-priority-dropdown'),
-                            value: selectedTask.priority,
-                            isExpanded: true,
-                            items: [
-                              for (final priority in TaskPriority.values)
-                                DropdownMenuItem(
-                                  value: priority,
-                                  child: Text(priority.label),
-                                ),
-                            ],
-                            onChanged: (priority) {
-                              if (priority != null) {
-                                onPriorityChanged(priority);
-                              }
-                            },
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('task-title-field'),
+            controller: titleController,
+            focusNode: titleFocusNode,
+            style: Theme.of(context).textTheme.headlineSmall
+                ?.copyWith(fontWeight: FontWeight.w700),
+            decoration: const InputDecoration(
+              hintText: 'Untitled task',
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              contentPadding: EdgeInsets.zero,
             ),
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => onTaskFieldsChanged(),
+            onSubmitted: (_) => onSaveTaskFields(selectedTask),
+            onTapOutside: (_) => titleFocusNode.unfocus(),
           ),
-          const SizedBox(height: 20),
-          _buildNoteBoard(context),
-          const SizedBox(height: 24),
-          _buildSectionHeading(
-            context,
-            'Schedule and organization',
-            Icons.event_note_outlined,
+          if (titleShortcuts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Wrap(
+              key: const Key('task-title-shortcut-badges'),
+              spacing: 8,
+              runSpacing: 8,
+              children: titleShortcuts
+                  .map((shortcut) => TaskTitleShortcutBadge(shortcut: shortcut))
+                  .toList(),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSyncIndicator(BuildContext context, {required bool compact}) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final isSynced = noteSaveStatus == 'Saved automatically';
+    final label = hasNoteSaveError
+        ? 'Save error'
+        : noteSaveStatus == 'Saving…'
+        ? 'Saving'
+        : isSynced
+        ? 'Vault synced'
+        : 'Unsaved';
+    final foreground = hasNoteSaveError
+        ? colorScheme.onErrorContainer
+        : isSynced
+        ? colorScheme.tertiary
+        : colorScheme.onPrimaryContainer;
+    final background = hasNoteSaveError
+        ? colorScheme.errorContainer
+        : isSynced
+        ? colorScheme.tertiaryContainer
+        : colorScheme.primaryContainer;
+    final icon = hasNoteSaveError
+        ? Icons.error_outline
+        : isSynced
+        ? Icons.cloud_done_outlined
+        : noteSaveStatus == 'Saving…'
+        ? Icons.sync_rounded
+        : Icons.cloud_upload_outlined;
+
+    return Tooltip(
+      message: noteSaveStatus,
+      child: Container(
+        padding: EdgeInsets.symmetric(
+          horizontal: compact ? 7 : 8,
+          vertical: compact ? 7 : 5,
+        ),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: compact
+            ? Icon(icon, size: 16, color: foreground)
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: foreground),
+                  const SizedBox(width: 6),
+                  Text(
+                    label,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _buildPropertiesPanel(BuildContext context, TaskRecord selectedTask) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final propertySummary = [
+      selectedTask.statusName,
+      selectedTask.priority.label,
+      if (selectedTask.dueDate != null)
+        'Due ${_formatDate(selectedTask.dueDate!)}',
+      if (projectController.text.trim().isNotEmpty)
+        projectController.text.trim(),
+      if (tagsController.text.trim().isNotEmpty) tagsController.text.trim(),
+    ].join(' · ');
+    final statusField = InputDecorator(
+      decoration: const InputDecoration(labelText: 'Status'),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String>(
+          key: const Key('task-status-dropdown'),
+          value: selectedTask.statusId,
+          isExpanded: true,
+          items: [
+            for (final status in statuses)
+              DropdownMenuItem(value: status.id, child: Text(status.name)),
+          ],
+          onChanged: (statusId) {
+            if (statusId != null) {
+              onStatusChanged(statusId);
+            }
+          },
+        ),
+      ),
+    );
+    final priorityField = InputDecorator(
+      decoration: const InputDecoration(labelText: 'Priority'),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<TaskPriority>(
+          key: const Key('task-priority-dropdown'),
+          value: selectedTask.priority,
+          isExpanded: true,
+          items: [
+            for (final priority in TaskPriority.values)
+              DropdownMenuItem(value: priority, child: Text(priority.label)),
+          ],
+          onChanged: (priority) {
+            if (priority != null) {
+              onPriorityChanged(priority);
+            }
+          },
+        ),
+      ),
+    );
+    final projectField = TextField(
+      key: const Key('task-project-field'),
+      controller: projectController,
+      focusNode: projectFocusNode,
+      decoration: const InputDecoration(labelText: 'Project'),
+      onChanged: (_) => onTaskFieldsChanged(),
+      onTapOutside: (_) => projectFocusNode.unfocus(),
+    );
+    final tagsField = TextField(
+      key: const Key('task-tags-field'),
+      controller: tagsController,
+      focusNode: tagsFocusNode,
+      decoration: const InputDecoration(
+        labelText: 'Tags',
+        hintText: 'Separate tags with commas',
+      ),
+      onChanged: (_) => onTaskFieldsChanged(),
+      onTapOutside: (_) => tagsFocusNode.unfocus(),
+    );
+
+    return Material(
+      key: const Key('task-properties-panel'),
+      color: colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ExpansionTile(
+        key: const Key('task-properties-expansion'),
+        initiallyExpanded: true,
+        maintainState: true,
+        tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        leading: Icon(Icons.tune_rounded, color: colorScheme.primary),
+        title: Text(
+          'Properties',
+          style: Theme.of(context).textTheme.titleSmall
+              ?.copyWith(fontWeight: FontWeight.w700),
+        ),
+        subtitle: Text(
+          propertySummary,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (constraints.maxWidth >= 460) {
+                return Row(
+                  children: [
+                    Expanded(child: statusField),
+                    const SizedBox(width: 12),
+                    Expanded(child: priorityField),
+                  ],
+                );
+              }
+              return Column(
+                children: [
+                  statusField,
+                  const SizedBox(height: 12),
+                  priorityField,
+                ],
+              );
+            },
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -309,25 +463,6 @@ class TaskDetailsPane extends StatelessWidget {
           const SizedBox(height: 8),
           LayoutBuilder(
             builder: (context, constraints) {
-              final projectField = TextField(
-                key: const Key('task-project-field'),
-                controller: projectController,
-                focusNode: projectFocusNode,
-                decoration: const InputDecoration(labelText: 'Project'),
-                onChanged: (_) => onTaskFieldsChanged(),
-                onTapOutside: (_) => projectFocusNode.unfocus(),
-              );
-              final tagsField = TextField(
-                key: const Key('task-tags-field'),
-                controller: tagsController,
-                focusNode: tagsFocusNode,
-                decoration: const InputDecoration(
-                  labelText: 'Tags',
-                  hintText: 'Separate tags with commas',
-                ),
-                onChanged: (_) => onTaskFieldsChanged(),
-                onTapOutside: (_) => tagsFocusNode.unfocus(),
-              );
               if (constraints.maxWidth >= 520) {
                 return Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -338,105 +473,56 @@ class TaskDetailsPane extends StatelessWidget {
                   ],
                 );
               }
-              return Column(children: [projectField, tagsField]);
+              return Column(
+                children: [projectField, const SizedBox(height: 12), tagsField],
+              );
             },
           ),
-          const Divider(height: 32),
-          _buildSectionHeading(
-            context,
-            'Session history',
-            Icons.history_rounded,
-          ),
-          if (sessionHistory.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Text('No sessions recorded for this task.'),
-            )
-          else
-            for (final session in sessionHistory)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: Icon(
-                  session.status == SessionStatus.completed
-                      ? Icons.check_circle_outline
-                      : Icons.pause_circle_outline,
-                ),
-                title: Text(_formatDuration(session.elapsedSeconds)),
-                subtitle: Text('${session.mode.name} · ${session.status.name}'),
-                trailing:
-                    session.status == SessionStatus.paused &&
-                        session.id != activeSession?.id
-                    ? TextButton(
-                        onPressed: () => onResumeSession(session.id),
-                        child: const Text('Resume'),
-                      )
-                    : null,
-              ),
         ],
       ),
     );
   }
 
-  Widget _buildNoteBoard(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final editor = TextField(
-      key: const Key('task-note-field'),
-      controller: noteController,
-      focusNode: noteFocusNode,
-      onChanged: (_) => onNoteChanged(),
-      onTapOutside: (_) => noteFocusNode.unfocus(),
-      expands: true,
-      minLines: null,
-      maxLines: null,
-      textAlignVertical: TextAlignVertical.top,
-      keyboardType: TextInputType.multiline,
-      decoration: const InputDecoration(
-        border: InputBorder.none,
-        hintText: 'Write Markdown notes for this task…',
-        contentPadding: EdgeInsets.zero,
-      ),
-    );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: _buildSectionHeading(
-                context,
-                'Notes',
-                Icons.sticky_note_2_outlined,
-              ),
+  Widget _buildNoteBoard(BuildContext context) => MarkdownNoteEditorView(
+    controller: noteController,
+    focusNode: noteFocusNode,
+    noteSaveStatus: noteSaveStatus,
+    hasNoteSaveError: hasNoteSaveError,
+    onChanged: onNoteChanged,
+  );
+
+  Widget _buildSessionHistory(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _buildSectionHeading(context, 'Session history', Icons.history_rounded),
+      const SizedBox(height: 4),
+      if (sessionHistory.isEmpty)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Text('No sessions recorded for this task.'),
+        )
+      else
+        for (final session in sessionHistory)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              session.status == SessionStatus.completed
+                  ? Icons.check_circle_outline
+                  : Icons.pause_circle_outline,
             ),
-            Text(
-              noteSaveStatus,
-              key: const Key('note-save-status'),
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                color: hasNoteSaveError
-                    ? colorScheme.error
-                    : colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        LayoutBuilder(
-          builder: (context, constraints) {
-            return Container(
-              height: constraints.maxWidth >= 760 ? 320 : 240,
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: colorScheme.outlineVariant),
-              ),
-              child: editor,
-            );
-          },
-        ),
-      ],
-    );
-  }
+            title: Text(_formatDuration(session.elapsedSeconds)),
+            subtitle: Text('${session.mode.name} · ${session.status.name}'),
+            trailing:
+                session.status == SessionStatus.paused &&
+                    session.id != activeSession?.id
+                ? TextButton(
+                    onPressed: () => onResumeSession(session.id),
+                    child: const Text('Resume'),
+                  )
+                : null,
+          ),
+    ],
+  );
 
   Widget _buildSectionHeading(
     BuildContext context,

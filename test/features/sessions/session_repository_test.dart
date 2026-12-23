@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -59,7 +59,7 @@ void main() {
     'pause, resume, finish, and reopen without duplicating elapsed time',
     () async {
       final session = await sessions.startSession(
-        taskId: 7,
+        taskId: 'task-7',
         taskTitle: 'Study',
         mode: SessionMode.stopwatch,
       );
@@ -74,7 +74,7 @@ void main() {
       now = now.add(const Duration(seconds: 15));
       await sessions.finishSession(session.id);
 
-      final completed = (await sessions.getSessionsForTask(7)).single;
+      final completed = (await sessions.getSessionsForTask('task-7')).single;
       expect(completed.status, SessionStatus.completed);
       expect(completed.elapsedSeconds, 85);
       expect(completed.endedAt, now);
@@ -86,7 +86,7 @@ void main() {
         database: database,
         clock: () => now,
       );
-      final reopened = (await sessions.getSessionsForTask(7)).single;
+      final reopened = (await sessions.getSessionsForTask('task-7')).single;
       expect(reopened.elapsedSeconds, 85);
       expect(reopened.status, SessionStatus.completed);
     },
@@ -96,7 +96,7 @@ void main() {
     'restores a running session from timestamps and bounds countdown time',
     () async {
       final session = await sessions.startSession(
-        taskId: 8,
+        taskId: 'task-8',
         taskTitle: 'Timed task',
         mode: SessionMode.countdown,
         targetSeconds: 30,
@@ -114,13 +114,16 @@ void main() {
       expect(restored?.id, session.id);
       expect(restored?.elapsedAt(now), 42);
       await sessions.finishSession(session.id);
-      expect((await sessions.getSessionsForTask(8)).single.elapsedSeconds, 30);
+      expect(
+        (await sessions.getSessionsForTask('task-8')).single.elapsedSeconds,
+        30,
+      );
     },
   );
 
   test('completes a timed session once at its exact target boundary', () async {
     final session = await sessions.startSession(
-      taskId: 12,
+      taskId: 'task-12',
       taskTitle: 'Focus',
       mode: SessionMode.pomodoroWork,
       targetSeconds: 30,
@@ -139,14 +142,14 @@ void main() {
     expect(await sessions.getCompletedPomodoroWorkSessionCount(), 1);
 
     expect(await sessions.completeTimedSessionAtTarget(session.id), isNull);
-    expect((await sessions.getSessionsForTask(12)), hasLength(1));
+    expect((await sessions.getSessionsForTask('task-12')), hasLength(1));
     expect(await sessions.getCompletedPomodoroWorkSessionCount(), 1);
   });
 
   test('returns recent sessions newest first and respects the limit', () async {
     for (final title in ['First', 'Second', 'Third']) {
       final session = await sessions.startSession(
-        taskId: 20,
+        taskId: 'task-20',
         taskTitle: title,
         mode: SessionMode.stopwatch,
       );
@@ -166,13 +169,13 @@ void main() {
     'allows one running session, paused sessions, and confirmed discard',
     () async {
       final first = await sessions.startSession(
-        taskId: 1,
+        taskId: 'task-1',
         taskTitle: 'First task',
         mode: SessionMode.stopwatch,
       );
       await expectLater(
         sessions.startSession(
-          taskId: 2,
+          taskId: 'task-2',
           taskTitle: 'Second task',
           mode: SessionMode.stopwatch,
         ),
@@ -181,14 +184,14 @@ void main() {
 
       await sessions.pauseSession(first.id);
       final second = await sessions.startSession(
-        taskId: 2,
+        taskId: 'task-2',
         taskTitle: 'Second task',
         mode: SessionMode.stopwatch,
       );
       await expectLater(sessions.resumeSession(first.id), throwsStateError);
 
       await sessions.discardSession(second.id);
-      expect(await sessions.getSessionsForTask(2), isEmpty);
+      expect(await sessions.getSessionsForTask('task-2'), isEmpty);
       await sessions.resumeSession(first.id);
       expect((await sessions.getActiveSession())?.id, first.id);
     },
@@ -196,7 +199,7 @@ void main() {
 
   test('wraps session write failures and preserves saved history', () async {
     final session = await sessions.startSession(
-      taskId: 3,
+      taskId: 'task-3',
       taskTitle: 'Saved session',
       mode: SessionMode.stopwatch,
     );

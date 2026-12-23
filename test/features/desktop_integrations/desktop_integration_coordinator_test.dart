@@ -1,25 +1,21 @@
 import 'dart:async';
 
-import 'package:do_right_now/features/desktop_integrations/desktop_integration_coordinator.dart';
-import 'package:do_right_now/features/desktop_integrations/desktop_integration_ports.dart';
-import 'package:do_right_now/features/preferences/global_shortcut_preference_store.dart';
-import 'package:do_right_now/features/preferences/mini_player_preference_store.dart';
-import 'package:do_right_now/features/preferences/mini_player_preferences.dart';
-import 'package:do_right_now/features/preferences/notification_preference_store.dart';
-import 'package:do_right_now/features/sessions/session_coordinator.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
-import 'package:do_right_now/features/sessions/session_settings_repository.dart';
+import 'package:do_it_still/features/desktop_integrations/desktop_integration_coordinator.dart';
+import 'package:do_it_still/features/desktop_integrations/desktop_integration_ports.dart';
+import 'package:do_it_still/features/preferences/global_shortcut_preference_store.dart';
+import 'package:do_it_still/features/preferences/notification_preference_store.dart';
+import 'package:do_it_still/features/sessions/session_coordinator.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/sessions/session_settings_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   late _MemorySessionStore sessionStore;
   late SessionCoordinator sessionCoordinator;
   late _FakeNotificationPort notificationPort;
-  late _FakeMiniPlayerPort miniPlayerPort;
   late _FakeSystemTrayPort systemTrayPort;
   late _FakeGlobalShortcutPort globalShortcutPort;
   late _MemoryNotificationPreferenceStore notificationPreferenceStore;
-  late _MemoryMiniPlayerPreferenceStore miniPlayerPreferenceStore;
   late _MemoryGlobalShortcutPreferenceStore globalShortcutPreferenceStore;
   late DesktopIntegrationCoordinator coordinator;
 
@@ -31,20 +27,16 @@ void main() {
       clock: () => sessionStore.now,
     );
     notificationPort = _FakeNotificationPort();
-    miniPlayerPort = _FakeMiniPlayerPort();
     systemTrayPort = _FakeSystemTrayPort();
     globalShortcutPort = _FakeGlobalShortcutPort();
     notificationPreferenceStore = _MemoryNotificationPreferenceStore();
-    miniPlayerPreferenceStore = _MemoryMiniPlayerPreferenceStore();
     globalShortcutPreferenceStore = _MemoryGlobalShortcutPreferenceStore();
     coordinator = DesktopIntegrationCoordinator(
       sessionCoordinator: sessionCoordinator,
       notificationPort: notificationPort,
-      miniPlayerPort: miniPlayerPort,
       systemTrayPort: systemTrayPort,
       globalShortcutPort: globalShortcutPort,
       notificationPreferenceStore: notificationPreferenceStore,
-      miniPlayerPreferenceStore: miniPlayerPreferenceStore,
       globalShortcutPreferenceStore: globalShortcutPreferenceStore,
       snoozeDelay: const Duration(milliseconds: 5),
     );
@@ -74,12 +66,6 @@ void main() {
     );
     expect(
       coordinator.state
-          .capability(DesktopIntegrationCapability.miniPlayer)
-          .status,
-      DesktopIntegrationStatus.available,
-    );
-    expect(
-      coordinator.state
           .capability(DesktopIntegrationCapability.systemTray)
           .status,
       DesktopIntegrationStatus.available,
@@ -94,7 +80,6 @@ void main() {
     await coordinator.dispose();
 
     expect(notificationPort.isDisposed, isTrue);
-    expect(miniPlayerPort.isDisposed, isTrue);
     expect(systemTrayPort.isDisposed, isTrue);
     expect(globalShortcutPort.isDisposed, isTrue);
   });
@@ -188,105 +173,91 @@ void main() {
     },
   );
 
-  test('synchronizes session snapshots to the mini-player and tray', () async {
+  test('synchronizes session snapshots to the system tray', () async {
     await coordinator.initialize();
     await coordinator.waitForAdapterInitialization();
     final session = await sessionCoordinator.startSession(
-      taskId: 7,
+      taskId: 'task-7',
       taskTitle: 'Write report',
       mode: SessionMode.stopwatch,
     );
 
     await _waitUntil(
-      () =>
-          miniPlayerPort.states.any(
-            (state) => state.activeSession?.id == session.id,
-          ) &&
-          systemTrayPort.states.any(
-            (state) => state.activeSession?.id == session.id,
-          ),
+      () => systemTrayPort.states.any(
+        (state) => state.activeSession?.id == session.id,
+      ),
     );
 
     expect(coordinator.state.session?.activeSession?.id, session.id);
-    expect(miniPlayerPort.states.last.activeSession?.taskTitle, 'Write report');
     expect(systemTrayPort.states.last.activeSession?.taskTitle, 'Write report');
   });
 
-  test(
-    'routes tray, mini-player, shortcut, and notification actions',
-    () async {
-      var opened = 0;
-      var captured = 0;
-      var quit = 0;
-      coordinator.onOpenMainWindow = () async {
-        opened++;
-      };
-      coordinator.onQuickCaptureRequested = () async {
-        captured++;
-      };
-      coordinator.onQuitRequested = () async {
-        quit++;
-      };
-      await coordinator.initialize();
-      await coordinator.waitForAdapterInitialization();
-      await coordinator.setNotificationsEnabled(true);
+  test('routes tray, shortcut, and notification actions', () async {
+    var opened = 0;
+    var captured = 0;
+    var quit = 0;
+    coordinator.onOpenMainWindow = () async {
+      opened++;
+    };
+    coordinator.onQuickCaptureRequested = () async {
+      captured++;
+    };
+    coordinator.onQuitRequested = () async {
+      quit++;
+    };
+    await coordinator.initialize();
+    await coordinator.waitForAdapterInitialization();
+    await coordinator.setNotificationsEnabled(true);
 
-      final session = await sessionCoordinator.startSession(
-        taskId: 3,
-        taskTitle: 'Plan sprint',
-        mode: SessionMode.stopwatch,
-      );
-      await systemTrayPort.trigger(SystemTrayAction.open);
-      await systemTrayPort.trigger(SystemTrayAction.pauseResume);
-      expect(
-        (await sessionCoordinator.getActiveSession())?.status,
-        SessionStatus.paused,
-      );
-      await _waitUntil(
-        () =>
-            coordinator.state.session?.activeSession?.status ==
-                SessionStatus.paused &&
-            miniPlayerPort.states.last.activeSession?.status ==
-                SessionStatus.paused &&
-            systemTrayPort.states.last.activeSession?.status ==
-                SessionStatus.paused,
-      );
+    final session = await sessionCoordinator.startSession(
+      taskId: 'task-3',
+      taskTitle: 'Plan sprint',
+      mode: SessionMode.stopwatch,
+    );
+    await systemTrayPort.trigger(SystemTrayAction.open);
+    await systemTrayPort.trigger(SystemTrayAction.pauseResume);
+    expect(
+      (await sessionCoordinator.getActiveSession())?.status,
+      SessionStatus.paused,
+    );
+    await _waitUntil(
+      () =>
+          coordinator.state.session?.activeSession?.status ==
+              SessionStatus.paused &&
+          systemTrayPort.states.last.activeSession?.status ==
+              SessionStatus.paused,
+    );
 
-      await miniPlayerPort.trigger(MiniPlayerAction.resume);
-      expect(
-        (await sessionCoordinator.getActiveSession())?.status,
-        SessionStatus.running,
-      );
-      await _waitUntil(
-        () =>
-            coordinator.state.session?.activeSession?.status ==
-                SessionStatus.running &&
-            miniPlayerPort.states.last.activeSession?.status ==
-                SessionStatus.running &&
-            systemTrayPort.states.last.activeSession?.status ==
-                SessionStatus.running,
-      );
-      await systemTrayPort.trigger(SystemTrayAction.quit);
-      await globalShortcutPort.trigger();
-      await notificationPort.trigger(
-        DesktopNotificationAction.snoozeTwoMinutes,
-      );
-      await notificationPort.trigger(DesktopNotificationAction.skip);
+    await systemTrayPort.trigger(SystemTrayAction.pauseResume);
+    expect(
+      (await sessionCoordinator.getActiveSession())?.status,
+      SessionStatus.running,
+    );
+    await _waitUntil(
+      () =>
+          coordinator.state.session?.activeSession?.status ==
+              SessionStatus.running &&
+          systemTrayPort.states.last.activeSession?.status ==
+              SessionStatus.running,
+    );
+    await systemTrayPort.trigger(SystemTrayAction.quit);
+    await globalShortcutPort.trigger();
+    await notificationPort.trigger(DesktopNotificationAction.snoozeTwoMinutes);
+    await notificationPort.trigger(DesktopNotificationAction.skip);
 
-      expect((await sessionCoordinator.getActiveSession())?.id, session.id);
-      expect(opened, 1);
-      expect(captured, 1);
-      expect(quit, 1);
-      expect(notificationPreferenceStore.enabled, isTrue);
-    },
-  );
+    expect((await sessionCoordinator.getActiveSession())?.id, session.id);
+    expect(opened, 1);
+    expect(captured, 1);
+    expect(quit, 1);
+    expect(notificationPreferenceStore.enabled, isTrue);
+  });
 
   test('notifies only for opted-in Pomodoro work completions', () async {
     await coordinator.initialize();
     await coordinator.waitForAdapterInitialization();
 
     await sessionCoordinator.startSession(
-      taskId: 11,
+      taskId: 'task-11',
       taskTitle: 'Private task name',
       mode: SessionMode.pomodoroWork,
     );
@@ -297,7 +268,7 @@ void main() {
 
     await coordinator.setNotificationsEnabled(true);
     await sessionCoordinator.startSession(
-      taskId: 12,
+      taskId: 'task-12',
       taskTitle: 'Another private task',
       mode: SessionMode.pomodoroWork,
     );
@@ -315,7 +286,7 @@ void main() {
     expect(notificationPreferenceStore.enabled, isTrue);
 
     await sessionCoordinator.startSession(
-      taskId: 14,
+      taskId: 'task-14',
       taskTitle: 'Break session',
       mode: SessionMode.shortBreak,
     );
@@ -332,7 +303,7 @@ void main() {
     await coordinator.waitForAdapterInitialization();
     await coordinator.setNotificationsEnabled(true);
     await sessionCoordinator.startSession(
-      taskId: 13,
+      taskId: 'task-13',
       taskTitle: 'Recovered task',
       mode: SessionMode.pomodoroWork,
     );
@@ -344,45 +315,6 @@ void main() {
     expect(notificationPort.showCount, 0);
     expect(await sessionCoordinator.getActiveSession(), isNull);
   });
-
-  test(
-    'an adapter update failure does not disable the other capabilities',
-    () async {
-      miniPlayerPort.failUpdates = true;
-      await coordinator.initialize();
-      await coordinator.waitForAdapterInitialization();
-
-      final session = await sessionCoordinator.startSession(
-        taskId: 9,
-        taskTitle: 'Review notes',
-        mode: SessionMode.stopwatch,
-      );
-      await _waitUntil(
-        () =>
-            coordinator.state
-                    .capability(DesktopIntegrationCapability.miniPlayer)
-                    .status ==
-                DesktopIntegrationStatus.failed &&
-            systemTrayPort.states.any(
-              (state) => state.activeSession?.id == session.id,
-            ),
-      );
-
-      expect(
-        coordinator.state
-            .capability(DesktopIntegrationCapability.systemTray)
-            .status,
-        DesktopIntegrationStatus.available,
-      );
-      expect(systemTrayPort.states.last.activeSession?.id, session.id);
-      expect(
-        coordinator.state
-            .capability(DesktopIntegrationCapability.globalShortcut)
-            .status,
-        DesktopIntegrationStatus.available,
-      );
-    },
-  );
 }
 
 Future<void> _waitUntil(bool Function() condition) async {
@@ -424,49 +356,6 @@ class _FakeNotificationPort implements NotificationPort {
   Future<void> showWorkCompletion() async {
     showCount++;
   }
-
-  @override
-  Future<void> dispose() async {
-    isDisposed = true;
-  }
-}
-
-class _FakeMiniPlayerPort implements MiniPlayerPort {
-  final states = <SessionStateSnapshot>[];
-  bool failUpdates = false;
-  bool isDisposed = false;
-  Future<void> Function(MiniPlayerAction action)? _onAction;
-
-  @override
-  Future<DesktopCapabilityState> initialize({
-    required Future<void> Function(MiniPlayerAction action) onAction,
-    required Future<void> Function(MiniPlayerPreferences preferences)
-    onPreferencesChanged,
-    required MiniPlayerPreferences initialPreferences,
-    required bool isDarkTheme,
-  }) async {
-    _onAction = onAction;
-    return const DesktopCapabilityState.available();
-  }
-
-  Future<void> trigger(MiniPlayerAction action) async => _onAction!(action);
-
-  @override
-  Future<void> updateSessionState(SessionStateSnapshot state) async {
-    if (failUpdates) {
-      throw StateError('Mini-player window is unavailable.');
-    }
-    states.add(state);
-  }
-
-  @override
-  Future<void> updateTheme(bool isDarkTheme) async {}
-
-  @override
-  Future<void> open() async {}
-
-  @override
-  Future<void> close() async {}
 
   @override
   Future<void> dispose() async {
@@ -552,7 +441,7 @@ class _MemorySessionStore implements SessionStore {
   }
 
   @override
-  Future<List<SessionRecord>> getSessionsForTask(int taskId) async =>
+  Future<List<SessionRecord>> getSessionsForTask(String taskId) async =>
       sessions.where((session) => session.taskId == taskId).toList();
 
   @override
@@ -570,7 +459,7 @@ class _MemorySessionStore implements SessionStore {
 
   @override
   Future<SessionRecord> startSession({
-    required int? taskId,
+    required String? taskId,
     required String taskTitle,
     required SessionMode mode,
     int? targetSeconds,
@@ -699,18 +588,6 @@ class _MemoryNotificationPreferenceStore
   @override
   Future<void> saveNotificationsEnabled(bool enabled) async {
     this.enabled = enabled;
-  }
-}
-
-class _MemoryMiniPlayerPreferenceStore implements MiniPlayerPreferenceStore {
-  MiniPlayerPreferences preferences = MiniPlayerPreferences.defaults;
-
-  @override
-  Future<MiniPlayerPreferences> load() async => preferences;
-
-  @override
-  Future<void> save(MiniPlayerPreferences preferences) async {
-    this.preferences = preferences;
   }
 }
 

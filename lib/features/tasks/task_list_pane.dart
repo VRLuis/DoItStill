@@ -23,20 +23,23 @@ class TaskListPane extends StatelessWidget {
     required this.onDeleteTask,
     required this.onCreateTask,
     required this.onRetryLoad,
+    required this.onRefresh,
     this.groupTasksByProject = true,
+    this.showRefresh = true,
     super.key,
   });
 
   final bool isInbox;
   final String sectionTitle;
   final List<TaskRecord> tasks;
-  final int? selectedTaskId;
+  final String? selectedTaskId;
   final bool includeArchived;
   final List<SessionRecord> recentSessions;
   final bool isLoading;
   final String? loadError;
   final ScrollController scrollController;
   final bool groupTasksByProject;
+  final bool showRefresh;
   final ValueChanged<bool> onArchivedVisibilityChanged;
   final ValueChanged<TaskRecord> onTaskSelected;
   final ValueChanged<TaskRecord> onQuickPlay;
@@ -44,6 +47,7 @@ class TaskListPane extends StatelessWidget {
   final ValueChanged<TaskRecord> onDeleteTask;
   final VoidCallback onCreateTask;
   final VoidCallback onRetryLoad;
+  final VoidCallback onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -84,6 +88,13 @@ class TaskListPane extends StatelessWidget {
                       ?.copyWith(fontWeight: FontWeight.w700),
                 ),
               ),
+              if (showRefresh)
+                IconButton(
+                  key: const Key('task-refresh-button'),
+                  tooltip: 'Refresh vault',
+                  onPressed: isLoading ? null : onRefresh,
+                  icon: const Icon(Icons.refresh_rounded),
+                ),
               if (!isLoading)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -168,7 +179,7 @@ class TaskListPane extends StatelessWidget {
             child: ListView.builder(
               controller: scrollController,
               findChildIndexCallback: (key) {
-                if (key is! ValueKey<int>) {
+                if (key is! ValueKey<String>) {
                   return null;
                 }
                 final taskIndex = taskEntries.indexWhere(
@@ -375,7 +386,7 @@ class TaskListPane extends StatelessWidget {
         : colorScheme.surfaceContainer;
 
     return Padding(
-      key: ValueKey<int>(task.id),
+      key: ValueKey<String>(task.id),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       child: AnimatedContainer(
         key: Key('task-completion-animation-${task.id}'),

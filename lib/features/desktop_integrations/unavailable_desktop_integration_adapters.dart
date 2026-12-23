@@ -1,5 +1,4 @@
 import '../sessions/session_coordinator.dart';
-import '../preferences/mini_player_preferences.dart';
 import 'desktop_integration_ports.dart';
 
 const _unavailableReason =
@@ -13,32 +12,6 @@ class UnavailableNotificationPort implements NotificationPort {
 
   @override
   Future<void> showWorkCompletion() async {}
-
-  @override
-  Future<void> dispose() async {}
-}
-
-class UnavailableMiniPlayerPort implements MiniPlayerPort {
-  @override
-  Future<DesktopCapabilityState> initialize({
-    required Future<void> Function(MiniPlayerAction action) onAction,
-    required Future<void> Function(MiniPlayerPreferences preferences)
-    onPreferencesChanged,
-    required MiniPlayerPreferences initialPreferences,
-    required bool isDarkTheme,
-  }) async => const DesktopCapabilityState.unavailable(_unavailableReason);
-
-  @override
-  Future<void> updateSessionState(SessionStateSnapshot state) async {}
-
-  @override
-  Future<void> updateTheme(bool isDarkTheme) async {}
-
-  @override
-  Future<void> open() async {}
-
-  @override
-  Future<void> close() async {}
 
   @override
   Future<void> dispose() async {}

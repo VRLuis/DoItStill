@@ -3,8 +3,6 @@ import 'dart:async';
 import '../sessions/session_coordinator.dart';
 import '../sessions/session_repository.dart';
 import '../preferences/global_shortcut_preference_store.dart';
-import '../preferences/mini_player_preference_store.dart';
-import '../preferences/mini_player_preferences.dart';
 import '../preferences/notification_preference_store.dart';
 import 'desktop_integration_ports.dart';
 
@@ -18,31 +16,24 @@ class DesktopIntegrationState {
     required this.isInitialized,
     required this.notificationsEnabled,
     required this.globalShortcut,
-    required this.miniPlayerPreferences,
-    required this.isDarkTheme,
   }) : capabilities = Map.unmodifiable(capabilities);
 
-  factory DesktopIntegrationState.initial({bool isDarkTheme = false}) =>
-      DesktopIntegrationState(
-        session: null,
-        capabilities: {
-          for (final capability in DesktopIntegrationCapability.values)
-            capability: const DesktopCapabilityState.initializing(),
-        },
-        isInitialized: false,
-        notificationsEnabled: false,
-        globalShortcut: 'Ctrl+Shift+N',
-        miniPlayerPreferences: MiniPlayerPreferences.defaults,
-        isDarkTheme: isDarkTheme,
-      );
+  factory DesktopIntegrationState.initial() => DesktopIntegrationState(
+    session: null,
+    capabilities: {
+      for (final capability in DesktopIntegrationCapability.values)
+        capability: const DesktopCapabilityState.initializing(),
+    },
+    isInitialized: false,
+    notificationsEnabled: false,
+    globalShortcut: 'Ctrl+Shift+N',
+  );
 
   final SessionStateSnapshot? session;
   final Map<DesktopIntegrationCapability, DesktopCapabilityState> capabilities;
   final bool isInitialized;
   final bool notificationsEnabled;
   final String? globalShortcut;
-  final MiniPlayerPreferences miniPlayerPreferences;
-  final bool isDarkTheme;
 
   DesktopCapabilityState capability(DesktopIntegrationCapability capability) =>
       capabilities[capability]!;
@@ -54,8 +45,6 @@ class DesktopIntegrationState {
     bool? notificationsEnabled,
     String? globalShortcut,
     bool clearGlobalShortcut = false,
-    MiniPlayerPreferences? miniPlayerPreferences,
-    bool? isDarkTheme,
   }) => DesktopIntegrationState(
     session: session ?? this.session,
     capabilities: capabilities ?? this.capabilities,
@@ -64,8 +53,6 @@ class DesktopIntegrationState {
     globalShortcut: clearGlobalShortcut
         ? null
         : globalShortcut ?? this.globalShortcut,
-    miniPlayerPreferences: miniPlayerPreferences ?? this.miniPlayerPreferences,
-    isDarkTheme: isDarkTheme ?? this.isDarkTheme,
   );
 }
 
@@ -73,36 +60,28 @@ class DesktopIntegrationCoordinator {
   DesktopIntegrationCoordinator({
     required SessionCoordinator sessionCoordinator,
     required NotificationPort notificationPort,
-    required MiniPlayerPort miniPlayerPort,
     required SystemTrayPort systemTrayPort,
     required GlobalShortcutPort globalShortcutPort,
     required NotificationPreferenceStore notificationPreferenceStore,
-    required MiniPlayerPreferenceStore miniPlayerPreferenceStore,
     required GlobalShortcutPreferenceStore globalShortcutPreferenceStore,
-    this.isDarkTheme = false,
     this.snoozeDelay = const Duration(minutes: 2),
     this.onOpenMainWindow,
     this.onQuickCaptureRequested,
     this.onQuitRequested,
   }) : _sessionCoordinator = sessionCoordinator,
        _notificationPort = notificationPort,
-       _miniPlayerPort = miniPlayerPort,
        _systemTrayPort = systemTrayPort,
        _globalShortcutPort = globalShortcutPort,
        _notificationPreferenceStore = notificationPreferenceStore,
-       _miniPlayerPreferenceStore = miniPlayerPreferenceStore,
        _globalShortcutPreferenceStore = globalShortcutPreferenceStore;
 
   final SessionCoordinator _sessionCoordinator;
   final NotificationPort _notificationPort;
-  final MiniPlayerPort _miniPlayerPort;
   final SystemTrayPort _systemTrayPort;
   final GlobalShortcutPort _globalShortcutPort;
   final NotificationPreferenceStore _notificationPreferenceStore;
-  final MiniPlayerPreferenceStore _miniPlayerPreferenceStore;
   final GlobalShortcutPreferenceStore _globalShortcutPreferenceStore;
   final Duration snoozeDelay;
-  final bool isDarkTheme;
   final _stateChanges = StreamController<DesktopIntegrationState>.broadcast();
   StreamSubscription<SessionStateUpdate>? _sessionSubscription;
   Future<void> _sessionUpdateQueue = Future<void>.value();
@@ -110,11 +89,8 @@ class DesktopIntegrationCoordinator {
   Future<void>? _adapterInitialization;
   Timer? _snoozeTimer;
   bool _notificationPreferencesAvailable = true;
-  bool _miniPlayerPreferencesAvailable = true;
   bool _globalShortcutPreferencesAvailable = true;
-  late DesktopIntegrationState _state = DesktopIntegrationState.initial(
-    isDarkTheme: isDarkTheme,
-  );
+  late DesktopIntegrationState _state = DesktopIntegrationState.initial();
   bool _isDisposed = false;
 
   DesktopActionHandler? onOpenMainWindow;
@@ -151,18 +127,6 @@ class DesktopIntegrationCoordinator {
         ),
       );
     }
-    var miniPlayerPreferences = MiniPlayerPreferences.defaults;
-    try {
-      miniPlayerPreferences = await _miniPlayerPreferenceStore.load();
-    } on Object {
-      _miniPlayerPreferencesAvailable = false;
-      _setCapability(
-        DesktopIntegrationCapability.miniPlayer,
-        const DesktopCapabilityState.failed(
-          'Mini-player preferences could not be read; default geometry is in use.',
-        ),
-      );
-    }
     String? globalShortcut = _state.globalShortcut;
     try {
       globalShortcut = await _globalShortcutPreferenceStore.loadShortcut();
@@ -181,7 +145,6 @@ class DesktopIntegrationCoordinator {
       notificationsEnabled: notificationsEnabled,
       globalShortcut: globalShortcut,
       clearGlobalShortcut: globalShortcut == null,
-      miniPlayerPreferences: miniPlayerPreferences,
     );
     _setState(isInitialized: true);
     _adapterInitialization = _initializeAdapters();
@@ -195,15 +158,6 @@ class DesktopIntegrationCoordinator {
           () =>
               _notificationPort.initialize(onAction: _handleNotificationAction),
         ),
-      _initializeCapability(
-        DesktopIntegrationCapability.miniPlayer,
-        () => _miniPlayerPort.initialize(
-          onAction: _handleMiniPlayerAction,
-          onPreferencesChanged: _saveMiniPlayerPreferences,
-          initialPreferences: _state.miniPlayerPreferences,
-          isDarkTheme: _state.isDarkTheme,
-        ),
-      ),
       _initializeCapability(
         DesktopIntegrationCapability.systemTray,
         () => _systemTrayPort.initialize(onAction: _handleTrayAction),
@@ -228,16 +182,8 @@ class DesktopIntegrationCoordinator {
   ) async {
     try {
       final result = await initializePort();
-      final capabilityState =
-          capability == DesktopIntegrationCapability.miniPlayer &&
-              !_miniPlayerPreferencesAvailable &&
-              result.isAvailable
-          ? const DesktopCapabilityState.available(
-              message: 'The window is available, but its saved preferences could not be read.',
-            )
-          : result;
-      _setCapability(capability, capabilityState);
-      if (capabilityState.isAvailable && _state.session != null) {
+      _setCapability(capability, result);
+      if (result.isAvailable && _state.session != null) {
         await _updatePortSessionState(capability, _state.session!);
       }
     } on Object {
@@ -258,74 +204,6 @@ class DesktopIntegrationCoordinator {
         await _toggleActiveSession();
       case SystemTrayAction.quit:
         await _runAppAction(onQuitRequested, 'Quit the application');
-    }
-  }
-
-  Future<void> handleMiniPlayerAction(MiniPlayerAction action) async {
-    if (action == MiniPlayerAction.close) {
-      await closeMiniPlayer();
-      return;
-    }
-    final activeSession = await _sessionCoordinator.getActiveSession();
-    if (activeSession == null) {
-      return;
-    }
-    switch (action) {
-      case MiniPlayerAction.pause:
-        if (activeSession.status == SessionStatus.running) {
-          await _sessionCoordinator.pauseSession(activeSession.id);
-        }
-      case MiniPlayerAction.resume:
-        if (activeSession.status == SessionStatus.paused) {
-          await _sessionCoordinator.resumeSession(activeSession.id);
-        }
-      case MiniPlayerAction.close:
-        return;
-    }
-  }
-
-  Future<void> openMiniPlayer() async {
-    if (!_state
-        .capability(DesktopIntegrationCapability.miniPlayer)
-        .isAvailable) {
-      throw StateError(
-        _state.capability(DesktopIntegrationCapability.miniPlayer).message ??
-            'The mini-player is not available on this desktop.',
-      );
-    }
-    try {
-      await _miniPlayerPort.open();
-    } on Object {
-      _setCapability(
-        DesktopIntegrationCapability.miniPlayer,
-        const DesktopCapabilityState.failed(
-          'The mini-player could not be opened; continue using the main window.',
-        ),
-      );
-      rethrow;
-    }
-  }
-
-  Future<void> closeMiniPlayer() async {
-    await _miniPlayerPort.close();
-  }
-
-  Future<void> updateMiniPlayerTheme(bool isDarkTheme) async {
-    _setState(isDarkTheme: isDarkTheme);
-    if (!_state
-        .capability(DesktopIntegrationCapability.miniPlayer)
-        .isAvailable) {
-      return;
-    }
-    try {
-      await _miniPlayerPort.updateTheme(isDarkTheme);
-    } on Object {
-      _setCapability(
-        DesktopIntegrationCapability.miniPlayer,
-        const DesktopCapabilityState.failed(
-          'The mini-player theme could not be updated.',
-        ),
-      );
     }
   }
 
@@ -355,23 +233,6 @@ class DesktopIntegrationCoordinator {
     );
     _setCapability(DesktopIntegrationCapability.globalShortcut, capability);
     return capability;
-  }
-
-  Future<void> _saveMiniPlayerPreferences(
-    MiniPlayerPreferences preferences,
-  ) async {
-    try {
-      await _miniPlayerPreferenceStore.save(preferences);
-      _setState(miniPlayerPreferences: preferences);
-    } on Object {
-      _setCapability(
-        DesktopIntegrationCapability.miniPlayer,
-        const DesktopCapabilityState.failed(
-          'Mini-player geometry could not be saved.',
-        ),
-      );
-      rethrow;
-    }
   }
 
   Future<void> handleNotificationAction(
@@ -431,10 +292,6 @@ class DesktopIntegrationCoordinator {
       _notificationPort.dispose,
     );
     await _disposePort(
-      DesktopIntegrationCapability.miniPlayer,
-      _miniPlayerPort.dispose,
-    );
-    await _disposePort(
       DesktopIntegrationCapability.systemTray,
       _systemTrayPort.dispose,
     );
@@ -451,10 +308,7 @@ class DesktopIntegrationCoordinator {
     }
     _setState(session: update.snapshot);
     _sessionUpdateQueue = _sessionUpdateQueue.then((_) async {
-      for (final capability in [
-        DesktopIntegrationCapability.miniPlayer,
-        DesktopIntegrationCapability.systemTray,
-      ]) {
+      for (final capability in [DesktopIntegrationCapability.systemTray]) {
         if (_state.capability(capability).isAvailable) {
           await _updatePortSessionState(capability, update.snapshot);
         }
@@ -492,12 +346,6 @@ class DesktopIntegrationCoordinator {
       return;
     }
     _setCapability(
-      DesktopIntegrationCapability.miniPlayer,
-      const DesktopCapabilityState.failed(
-        'The timer state could not be synchronized with the mini-player.',
-      ),
-    );
-    _setCapability(
       DesktopIntegrationCapability.systemTray,
       const DesktopCapabilityState.failed(
         'The timer state could not be synchronized with the system tray.',
@@ -511,8 +359,6 @@ class DesktopIntegrationCoordinator {
   ) async {
     try {
       switch (capability) {
-        case DesktopIntegrationCapability.miniPlayer:
-          await _miniPlayerPort.updateSessionState(session);
         case DesktopIntegrationCapability.systemTray:
           await _systemTrayPort.updateSessionState(session);
         case DesktopIntegrationCapability.notifications:
@@ -547,9 +393,6 @@ class DesktopIntegrationCoordinator {
 
   Future<void> _handleNotificationAction(DesktopNotificationAction action) =>
       handleNotificationAction(action);
-
-  Future<void> _handleMiniPlayerAction(MiniPlayerAction action) =>
-      handleMiniPlayerAction(action);
 
   Future<void> _handleTrayAction(SystemTrayAction action) =>
       handleTrayAction(action);
@@ -599,8 +442,6 @@ class DesktopIntegrationCoordinator {
     bool? notificationsEnabled,
     String? globalShortcut,
     bool clearGlobalShortcut = false,
-    MiniPlayerPreferences? miniPlayerPreferences,
-    bool? isDarkTheme,
   }) {
     _state = _state.copyWith(
       session: session,
@@ -609,8 +450,6 @@ class DesktopIntegrationCoordinator {
       notificationsEnabled: notificationsEnabled,
       globalShortcut: globalShortcut,
       clearGlobalShortcut: clearGlobalShortcut,
-      miniPlayerPreferences: miniPlayerPreferences,
-      isDarkTheme: isDarkTheme,
     );
     if (!_stateChanges.isClosed) {
       _stateChanges.add(_state);
@@ -620,7 +459,6 @@ class DesktopIntegrationCoordinator {
   String _label(DesktopIntegrationCapability capability) =>
       switch (capability) {
         DesktopIntegrationCapability.notifications => 'notifications',
-        DesktopIntegrationCapability.miniPlayer => 'mini-player',
         DesktopIntegrationCapability.systemTray => 'system tray',
         DesktopIntegrationCapability.globalShortcut => 'global shortcut',
       };

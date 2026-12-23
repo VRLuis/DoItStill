@@ -2,7 +2,7 @@
 
 - **Status:** MVP.
 - **Goal:** Give each task its own notes space, so organizing and documenting work does not require switching applications.
-- **Dependencies:** local persistence and data; interface and navigation.
+- **Dependencies:** Markdown vault storage; local persistence for vault location; interface and navigation.
 
 ## Scope
 
@@ -16,6 +16,8 @@
 - Allow completing or reopening a task from its list row without opening its details.
 - Provide a task-card actions menu for quick permanent deletion, with confirmation.
 - Provide an inline task-creation action after the task list in each task section.
+- Store tasks and their note bodies as ordinary Markdown files in the selected vault's managed `Tasks/` folder.
+- Store projects, board sections, and editable task statuses as Markdown files in the managed `Projects/` folder; ignore unrelated vault notes.
 
 ## Acceptance Criteria
 
@@ -31,6 +33,9 @@
 - Project sections can be renamed and deleted; deleting a populated section requires moving its tasks to another section first.
 - Deleting a project moves its tasks to Inbox while preserving their notes and focus-session history.
 - Tasks and each project's selected view are preserved after closing and reopening the application.
+- Task metadata and note bodies survive app edits and external file edits followed by a vault refresh or reopen.
+- Renaming or moving a task file does not change its stable task ID or its SQLite session-history links.
+- Refreshing after external edits preserves the selected task by stable ID and reports changed-on-disk conflicts instead of silently overwriting content.
 - Creating a task with a recognized title shortcut applies it to metadata and
   removes the shortcut from the saved title; ordinary title words remain.
 - Editing a task title with a recognized shortcut applies it to metadata and
@@ -38,13 +43,17 @@
 
 ## Confirmed Decisions
 
-- Start with editable **To do**, **In progress**, and **Done** states. Users may create, rename, reorder, and delete states; deleting a state requires reassigning its tasks first.
+- Use one `<title-slug>.md` file per task in `Tasks/`, adding a numeric suffix when titles produce the same filename. Each file begins with a standard checkbox line and visible inline fields such as `id::`, `status::`, `priority::`, `due::`, `reminder::`, `project::`, `section::`, `tags::`, and `archived::`; the remaining Markdown is the task note body.
+- A checked checkbox represents completion; an unchecked task may use `status:: in-progress`. DoItStill parses the fields itself and requires no Obsidian plugin.
+- Store project names, stable IDs, view modes, and board sections in individual Markdown files under `Projects/`; keep global editable task statuses in `Projects/Statuses.md`.
+- Refresh or reopen the vault to pick up external edits; live filesystem watching and old SQLite task migration are out of scope.
+- Start with editable **To do**, **In progress**, and **Done** states. Status names and ordering are edited in `Projects/Statuses.md`; task files refer to statuses by stable ID.
 - Archiving is reversible and retains the task, note, and sessions. Permanent deletion requires an explicit action, removes the task and note, and retains linked focus sessions under **Deleted tasks** for statistics.
 - Priorities are **High (3)**, **Medium (2)**, **Low (1)**, and **None (0)**, ordered from High to None and shown in red, yellow, green, and grey respectively.
 - Task lists group tasks by project; completed tasks remain available after active tasks and can be reopened from the same checkbox.
 - Due dates are date-only values in the user's local calendar. One-time reminders use the user's local wall-clock time.
 - A task may have multiple tags and at most one project.
 - Each project starts with **To do**, **In progress**, and **Done** board sections. Project sections are independent from task statuses; moving a task between board sections does not change its status.
-- Existing project tasks are assigned to that project's **To do** section during the version 8 migration. Tasks created in a project section are assigned to that section immediately.
+- New tasks created in a project section are assigned to that section immediately. Existing SQLite tasks are not imported when setting up a Markdown vault.
 - **Upcoming** contains tasks due after the current local calendar date; overdue tasks are not included.
 - The MVP provides Markdown source editing with live inline rendering for headings, checklists, bold text, and fenced code blocks; syntax markers remain available in the source at reduced opacity.

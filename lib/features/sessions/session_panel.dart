@@ -24,7 +24,7 @@ class SessionPanel extends StatelessWidget {
     super.key,
   });
 
-  final int? selectedTaskId;
+  final String? selectedTaskId;
   final SessionRecord? activeSession;
   final SessionMode? recommendedNextMode;
   final SessionMode selectedSessionMode;

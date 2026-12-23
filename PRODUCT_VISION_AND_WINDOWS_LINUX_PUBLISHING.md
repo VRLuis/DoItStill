@@ -1,7 +1,7 @@
 
 ## 1. Value Proposition and Concept
 
-- **Working title:** _FocusFlow_, _CronoNote_, or _TempoTask_.
+- **Working title:** DoItStill.
 
 - **The problem:** Most users keep notes in one app (Notion, Obsidian), tasks in another (Todoist), and a timer in a third. Switching contexts breaks focus.
 
@@ -40,7 +40,7 @@
 
 ### C. Desktop Integration (The differentiator)
 
-- **Mini-player mode (Always on Top):** A small, semi-transparent floating window that shows only the current task and time remaining, keeping it visible above other windows.
+- **Mini-player mode (Always on Top):** A small, semi-transparent floating window that shows only the current task and time remaining. This differentiator is deferred from the current MVP; its specification is retained for future consideration.
 
 - **System tray:** An icon in the top/bottom panel showing the running timer and quick controls (Pause/Resume) without opening the app.
 
@@ -79,11 +79,11 @@ Since you want native support on Windows and Linux, choosing the framework is ke
 
 ## 6. Windows and Linux Considerations
 
-Flutter allows much of the interface and logic to be shared, but features integrated with the operating system do not necessarily behave the same on both platforms. Global shortcuts, the tray icon, always-on-top windows, and notifications must be validated separately; check that the selected plugins support Windows and Linux, including the versions you plan to offer.
+Flutter allows much of the interface and logic to be shared, but features integrated with the operating system do not necessarily behave the same on both platforms. Global shortcuts, the tray icon, and notifications must be validated separately; check that the selected plugins support Windows and Linux, including the versions you plan to offer. Mini-player validation is deferred until that feature is brought back into scope.
 
 Linux requires special attention because behavior can vary between desktop environments such as GNOME and KDE, and between X11 and Wayland sessions. In some environments, global shortcuts or the system tray may be limited. Define what the app will do when an integration is unavailable, and ensure that tasks, notes, and the timer continue to work.
 
-Before committing to an implementation, create a small prototype and test it on both systems: global shortcuts, tray, notifications, and always-on-top windows. Also test packaged builds, not just development runs. Explicitly define which Linux distributions, versions, and sessions are considered compatible.
+Before committing to an implementation, create a small prototype and test it on both systems: global shortcuts, tray, and notifications. Also test packaged builds, not just development runs. Explicitly define which Linux distributions, versions, and sessions are considered compatible. Prototype always-on-top behavior only if the deferred mini-player returns to scope.
 
 ## 7. Packaging and Publishing
 

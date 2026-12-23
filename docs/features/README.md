@@ -4,19 +4,22 @@ This directory breaks down the product vision into independent work specificatio
 
 ## MVP
 
-1. [Task and Notes Management](01-tasks-and-notes.md)
-2. [Timer and Focus Sessions](02-timer-and-sessions.md)
-3. [Notifications and Breaks](03-notifications-and-breaks.md)
-4. [Floating Mini Player](04-mini-player.md)
-5. [System Tray](05-system-tray.md)
-6. [Global Shortcuts](06-global-shortcuts.md)
-7. [Interface and Navigation](07-interface-and-navigation.md)
-8. [Local Persistence and Data](08-persistence-and-local-data.md)
+- [Task and Notes Management](01-tasks-and-notes.md)
+- [Timer and Focus Sessions](02-timer-and-sessions.md)
+- [Notifications and Breaks](03-notifications-and-breaks.md)
+- [System Tray](05-system-tray.md)
+- [Global Shortcuts](06-global-shortcuts.md)
+- [Interface and Navigation](07-interface-and-navigation.md)
+- [Local Persistence and Data](08-persistence-and-local-data.md)
+
+## Deferred
+
+- [Floating Mini Player](04-mini-player.md) is not part of the current MVP.
 
 ## Version 2.0
 
-9. [Productivity Statistics](09-productivity-statistics.md)
-10. [Extreme Focus Mode](10-extreme-focus-mode.md)
+- [Productivity Statistics](09-productivity-statistics.md)
+- [Extreme Focus Mode](10-extreme-focus-mode.md)
 
 ## Publishing
 

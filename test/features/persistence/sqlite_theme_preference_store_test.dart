@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:do_right_now/features/preferences/theme_preference.dart';
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/persistence/sqlite_theme_preference_store.dart';
+import 'package:do_it_still/features/preferences/theme_preference.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/persistence/sqlite_theme_preference_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 

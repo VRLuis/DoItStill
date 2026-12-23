@@ -1,5 +1,5 @@
-import 'package:do_right_now/features/tasks/task_repository.dart';
-import 'package:do_right_now/features/tasks/task_title_shortcut_parser.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/tasks/task_title_shortcut_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

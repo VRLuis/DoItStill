@@ -7,58 +7,74 @@ import 'package:window_manager/window_manager.dart';
 
 import '../features/desktop_integrations/desktop_integration_coordinator.dart';
 import '../features/desktop_integrations/desktop_integration_ports.dart';
-import '../features/desktop_integrations/desktop_multi_window_mini_player_port.dart';
+import '../features/desktop_integrations/file_selector_vault_directory_picker.dart';
 import '../features/desktop_integrations/flutter_local_notifications_adapter.dart';
 import '../features/desktop_integrations/native_global_shortcut_port.dart';
 import '../features/desktop_integrations/native_system_tray_port.dart';
 import '../features/persistence/local_database.dart';
 import '../features/persistence/sqlite_global_shortcut_preference_store.dart';
-import '../features/persistence/sqlite_mini_player_preference_store.dart';
 import '../features/persistence/sqlite_notification_preference_store.dart';
 import '../features/persistence/sqlite_theme_preference_store.dart';
+import '../features/persistence/sqlite_vault_location_preference_store.dart';
 import '../features/preferences/theme_preference.dart';
+import '../features/preferences/vault_location_preference.dart';
 import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
 import '../features/sessions/session_settings_repository.dart';
+import '../features/tasks/markdown_task_store.dart';
 import '../features/tasks/task_repository.dart';
 import 'main_shell.dart';
 import 'quick_task_capture_dialog.dart';
+import 'vault_setup_screen.dart';
 
-class DoRightNowApp extends StatefulWidget {
-  const DoRightNowApp({
+typedef VaultTaskStoreFactory = TaskStore Function(Directory vaultDirectory);
+typedef SessionCoordinatorFactory = SessionCoordinator Function();
+
+class DoItStillApp extends StatefulWidget {
+  const DoItStillApp({
     super.key,
     this.localDatabase,
     this.notificationPort,
-    this.miniPlayerPort,
     this.systemTrayPort,
     this.globalShortcutPort,
+    this.vaultDirectoryPicker,
+    this.vaultTaskStoreFactory,
+    this.sessionCoordinatorFactory,
   });
 
   final LocalDatabase? localDatabase;
   final NotificationPort? notificationPort;
-  final MiniPlayerPort? miniPlayerPort;
   final SystemTrayPort? systemTrayPort;
   final GlobalShortcutPort? globalShortcutPort;
+  final VaultDirectoryPicker? vaultDirectoryPicker;
+  final VaultTaskStoreFactory? vaultTaskStoreFactory;
+  final SessionCoordinatorFactory? sessionCoordinatorFactory;
 
   @override
-  State<DoRightNowApp> createState() => _DoRightNowAppState();
+  State<DoItStillApp> createState() => _DoItStillAppState();
 }
 
-class _DoRightNowAppState extends State<DoRightNowApp> {
+class _DoItStillAppState extends State<DoItStillApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final LocalDatabase _localDatabase;
   Database? _database;
-  TaskRepository? _taskRepository;
+  TaskStore? _taskRepository;
   SessionCoordinator? _sessionCoordinator;
   DesktopIntegrationCoordinator? _desktopIntegrationCoordinator;
   Window? _mainWindow;
   ListenerId? _mainWindowListener;
   ThemePreferenceStore? _themePreferenceStore;
+  VaultLocationPreferenceStore? _vaultLocationPreferenceStore;
   AppThemePreference _themePreference = AppThemePreference.system;
   DatabaseRecoveryRequired? _recoveryRequired;
   String? _startupErrorMessage;
   bool _isInitializingPersistence = true;
   bool _isQuitting = false;
+  bool _isVaultSetupRequired = false;
+  bool _isInitialVaultSetup = true;
+  bool _isSelectingVault = false;
+  String? _vaultPath;
+  String? _vaultSetupErrorMessage;
   int _quickCaptureGeneration = 0;
 
   @override
@@ -146,10 +162,29 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         database: database,
       );
       final themePreference = await themePreferenceStore.load();
-      _taskRepository = TaskRepository(
+      final vaultLocationPreferenceStore = SqliteVaultLocationPreferenceStore(
         localDatabase: _localDatabase,
         database: database,
       );
+      final savedVaultPath = await vaultLocationPreferenceStore.loadVaultPath();
+      final initialVaultSetupComplete = await vaultLocationPreferenceStore
+          .hasCompletedInitialSetup();
+      TaskStore? taskRepository;
+      String? vaultSetupErrorMessage;
+      var isVaultSetupRequired = true;
+      if (savedVaultPath != null) {
+        try {
+          taskRepository = _createVaultTaskStore(Directory(savedVaultPath));
+          await taskRepository.getTasks();
+          isVaultSetupRequired = false;
+        } on Object catch (error) {
+          taskRepository = null;
+          vaultSetupErrorMessage =
+              'The saved vault could not be opened: $error';
+        }
+      } else if (initialVaultSetupComplete) {
+        vaultSetupErrorMessage = 'Choose a vault folder to continue.';
+      }
       final sessionRepository = SessionRepository(
         localDatabase: _localDatabase,
         database: database,
@@ -158,16 +193,16 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         localDatabase: _localDatabase,
         database: database,
       );
-      final sessionCoordinator = SessionCoordinator(
-        sessionStore: sessionRepository,
-        settingsStore: settingsRepository,
-      );
+      final sessionCoordinator =
+          widget.sessionCoordinatorFactory?.call() ??
+          SessionCoordinator(
+            sessionStore: sessionRepository,
+            settingsStore: settingsRepository,
+          );
       final desktopIntegrationCoordinator = DesktopIntegrationCoordinator(
         sessionCoordinator: sessionCoordinator,
         notificationPort:
             widget.notificationPort ?? FlutterLocalNotificationsAdapter(),
-        miniPlayerPort:
-            widget.miniPlayerPort ?? DesktopMultiWindowMiniPlayerPort(),
         systemTrayPort: widget.systemTrayPort ?? NativeSystemTrayPort(),
         globalShortcutPort:
             widget.globalShortcutPort ?? NativeGlobalShortcutPort(),
@@ -176,10 +211,6 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
           database: database,
         ),
         notificationPreferenceStore: SqliteNotificationPreferenceStore(
-          localDatabase: _localDatabase,
-          database: database,
-        ),
-        miniPlayerPreferenceStore: SqliteMiniPlayerPreferenceStore(
           localDatabase: _localDatabase,
           database: database,
         ),
@@ -203,10 +234,16 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
       }
       _sessionCoordinator = sessionCoordinator;
       _desktopIntegrationCoordinator = desktopIntegrationCoordinator;
+      _taskRepository = taskRepository;
+      _vaultLocationPreferenceStore = vaultLocationPreferenceStore;
       setState(() {
         _database = database;
         _themePreferenceStore = themePreferenceStore;
         _themePreference = themePreference;
+        _vaultPath = savedVaultPath;
+        _isInitialVaultSetup = !initialVaultSetupComplete;
+        _isVaultSetupRequired = isVaultSetupRequired;
+        _vaultSetupErrorMessage = vaultSetupErrorMessage;
         _recoveryRequired = null;
         _startupErrorMessage = null;
         _isInitializingPersistence = false;
@@ -240,6 +277,119 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
       _startupErrorMessage = null;
     });
     await _initializePersistence();
+  }
+
+  Future<void> _chooseVault(BuildContext context) async {
+    final preferenceStore = _vaultLocationPreferenceStore;
+    if (preferenceStore == null) {
+      return;
+    }
+    setState(() {
+      _isSelectingVault = true;
+      _vaultSetupErrorMessage = null;
+    });
+    try {
+      var initialDirectory = _vaultPath;
+      if (initialDirectory != null &&
+          !await Directory(initialDirectory).exists()) {
+        initialDirectory = null;
+      }
+      final selectedPath =
+          await (widget.vaultDirectoryPicker ??
+                  FileSelectorVaultDirectoryPicker())
+              .pickDirectory(initialDirectory: initialDirectory);
+      if (selectedPath == null || !mounted) {
+        return;
+      }
+      final directory = Directory(selectedPath);
+      if (!await directory.exists()) {
+        throw FileSystemException(
+          'The selected vault folder is not available.',
+          selectedPath,
+        );
+      }
+      final taskStore = _createVaultTaskStore(directory);
+      if (taskStore is MarkdownTaskStore) {
+        await taskStore.validateVault();
+      } else {
+        await taskStore.getTasks();
+      }
+      if (!mounted || !context.mounted) {
+        return;
+      }
+      if (_isInitialVaultSetup) {
+        final confirmed = await _confirmInitialVaultSetup(
+          context,
+          selectedPath,
+        );
+        if (!confirmed || !mounted || !context.mounted) {
+          return;
+        }
+        await preferenceStore.completeInitialSetup(selectedPath);
+      } else {
+        await preferenceStore.saveVaultPath(selectedPath);
+      }
+      if (!mounted) {
+        return;
+      }
+      _taskRepository = taskStore;
+      setState(() {
+        _vaultPath = selectedPath;
+        _isVaultSetupRequired = false;
+        _isInitialVaultSetup = false;
+        _vaultSetupErrorMessage = null;
+      });
+    } on Object catch (error) {
+      if (mounted) {
+        setState(() {
+          _vaultSetupErrorMessage = 'The vault could not be opened: $error';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _isSelectingVault = false);
+      }
+    }
+  }
+
+  TaskStore _createVaultTaskStore(Directory directory) =>
+      widget.vaultTaskStoreFactory?.call(directory) ??
+      MarkdownTaskStore(vaultDirectory: directory);
+
+  Future<bool> _confirmInitialVaultSetup(
+    BuildContext context,
+    String vaultPath,
+  ) async {
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            key: const Key('vault-cleanup-confirmation'),
+            icon: const Icon(Icons.warning_amber_rounded),
+            title: const Text('Start with a clean task database?'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480),
+              child: Text(
+                'DoItStill will use this vault: $vaultPath\n\n'
+                'Continuing permanently deletes existing SQLite tasks and '
+                'past focus sessions without creating a backup. App '
+                'preferences and timer settings will be kept.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                key: const Key('vault-cancel-cleanup-button'),
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('vault-confirm-cleanup-button'),
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Delete old data and continue'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   Future<void> _saveThemePreference(AppThemePreference preference) async {
@@ -303,6 +453,14 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         ScaffoldMessenger.maybeOf(dialogContext)
             ?.showSnackBar(SnackBar(content: Text(error.userMessage)));
       }
+    } on Object catch (error) {
+      if (mounted && dialogContext.mounted) {
+        ScaffoldMessenger.maybeOf(dialogContext)?.showSnackBar(
+          SnackBar(
+            content: Text('Task could not be saved to the vault: $error'),
+          ),
+        );
+      }
     }
   }
 
@@ -326,7 +484,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'DoRightNow',
+      title: 'DoItStill',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),
@@ -337,6 +495,16 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
       },
       home: _isInitializingPersistence
           ? const Scaffold(body: Center(child: Text('Preparing local data…')))
+          : _database != null && _isVaultSetupRequired
+          ? Builder(
+              builder: (context) => VaultSetupScreen(
+                isInitialSetup: _isInitialVaultSetup,
+                isBusy: _isSelectingVault,
+                currentVaultPath: _vaultPath,
+                errorMessage: _vaultSetupErrorMessage,
+                onChooseVault: () => unawaited(_chooseVault(context)),
+              ),
+            )
           : MainShell(
               persistenceErrorMessage: _recoveryRequired == null
                   ? _startupErrorMessage

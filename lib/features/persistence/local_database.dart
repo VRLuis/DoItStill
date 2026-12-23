@@ -74,7 +74,8 @@ class LocalDatabase {
 
   static final DatabaseFactory _desktopDatabaseFactory =
       _createDesktopDatabaseFactory();
-  static const int _schemaVersion = 9;
+  static const int _schemaVersion = 11;
+  static const int _vaultStorageTransitionSchemaVersion = 11;
   static const String _jsonFormat = 'do_right_now_database';
   static const Map<String, Object?> _defaultSessionSettingsRow = {
     'id': 1,
@@ -87,12 +88,15 @@ class LocalDatabase {
     'id': 1,
     'theme_preference': 'system',
     'notifications_enabled': 0,
+    // Keep retired mini-player fields for compatibility with existing data.
     'mini_player_left': null,
     'mini_player_top': null,
     'mini_player_width': 380.0,
     'mini_player_height': 220.0,
     'mini_player_opacity': 0.9,
     'global_shortcut': 'Ctrl+Shift+N',
+    'vault_path': null,
+    'vault_setup_completed': 0,
   };
   static const List<String> _defaultProjectSectionNames = [
     'To do',
@@ -124,6 +128,20 @@ class LocalDatabase {
     'tasks',
     'notes',
     'task_tags',
+    'sessions',
+    'session_settings',
+    'app_settings',
+  ];
+  static const List<String> _legacyTaskTables = [
+    'task_tags',
+    'notes',
+    'tasks',
+    'project_sections',
+    'projects',
+    'tags',
+    'task_statuses',
+  ];
+  static const List<String> _activeVaultTables = [
     'sessions',
     'session_settings',
     'app_settings',
@@ -304,6 +322,38 @@ class LocalDatabase {
     () => database.transaction(change),
   );
 
+  Future<void> completeInitialVaultSetup(
+    Database database, {
+    required String vaultPath,
+  }) => _runPersistenceOperation(PersistenceOperation.writing, () async {
+    final normalizedPath = vaultPath.trim();
+    if (normalizedPath.isEmpty) {
+      throw ArgumentError.value(vaultPath, 'vaultPath');
+    }
+    await database.transaction((transaction) async {
+      final settings = await transaction.query(
+        'app_settings',
+        columns: ['vault_setup_completed'],
+        where: 'id = 1',
+        limit: 1,
+      );
+      if (settings.isEmpty) {
+        throw const FormatException(
+          'Application preferences are missing from the database.',
+        );
+      }
+      if (settings.single['vault_setup_completed'] == 1) {
+        throw StateError('Initial vault setup has already been completed.');
+      }
+      await transaction.delete('sessions');
+      await _dropLegacyTaskTables(transaction);
+      await transaction.update('app_settings', {
+        'vault_path': normalizedPath,
+        'vault_setup_completed': 1,
+      }, where: 'id = 1');
+    });
+  });
+
   Future<T> _runPersistenceOperation<T>(
     PersistenceOperation operation,
     Future<T> Function() action,
@@ -424,6 +474,9 @@ class LocalDatabase {
   ) async {
     final tables = <String, List<Map<String, Object?>>>{};
     for (final table in _tableOrder) {
+      if (!await _tableExists(database, table)) {
+        continue;
+      }
       final rows = await database.query(table);
       tables[table] = rows
           .map((row) => Map<String, Object?>.from(row))
@@ -432,13 +485,65 @@ class LocalDatabase {
     return tables;
   }
 
+  List<String> _tablesForCurrentSchema(Set<String> tableNames) {
+    final fullSchema = _tableOrder.toSet();
+    final activeSchema = _activeVaultTables.toSet();
+    if (tableNames.length == fullSchema.length &&
+        tableNames.containsAll(fullSchema)) {
+      return _tableOrder;
+    }
+    if (tableNames.length == activeSchema.length &&
+        tableNames.containsAll(activeSchema)) {
+      return _activeVaultTables;
+    }
+    throw const FormatException('The data export does not contain all tables.');
+  }
+
+  Future<_VaultSettings?> _readVaultSettings(DatabaseExecutor database) async {
+    if (!await _tableExists(database, 'app_settings')) {
+      return null;
+    }
+    final rows = await database.query(
+      'app_settings',
+      columns: ['vault_path', 'vault_setup_completed'],
+      where: 'id = 1',
+      limit: 1,
+    );
+    if (rows.isEmpty) {
+      return null;
+    }
+    return _VaultSettings(
+      path: rows.single['vault_path'] as String?,
+      setupComplete: rows.single['vault_setup_completed'] == 1,
+    );
+  }
+
+  Future<bool> _tableExists(DatabaseExecutor database, String table) async =>
+      (await database.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        [table],
+      )).isNotEmpty;
+
+  Future<void> _dropLegacyTaskTables(DatabaseExecutor database) async {
+    for (final table in _legacyTaskTables) {
+      await database.execute('DROP TABLE IF EXISTS "$table"');
+    }
+  }
+
   Map<String, List<Map<String, Object?>>> _readTablesFromSqlite(
     sqlite.Database database, {
     Iterable<String> tableNames = _tableOrder,
-  }) => {
-    for (final table in tableNames)
-      table: _readTableFromSqlite(database, table),
-  };
+  }) {
+    final existingTables = database
+        .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .map((row) => row['name'] as String)
+        .toSet();
+    return {
+      for (final table in tableNames)
+        if (existingTables.contains(table))
+          table: _readTableFromSqlite(database, table),
+    };
+  }
 
   List<Map<String, Object?>> _readTableFromSqlite(
     sqlite.Database database,
@@ -469,16 +574,21 @@ class LocalDatabase {
         schemaVersion > _schemaVersion) {
       throw const FormatException('Unsupported data export format or version.');
     }
+    final rawTables = decoded['tables'];
+    if (rawTables is! Map<String, dynamic>) {
+      throw const FormatException(
+        'The data export does not contain all tables.',
+      );
+    }
     final expectedTables = switch (schemaVersion) {
       1 => _schemaOneTables,
       2 => _schemaTwoTables,
       <= 7 => _schemaSevenTables,
-      _ => _tableOrder,
+      <= 10 => _tableOrder,
+      _ => _tablesForCurrentSchema(rawTables.keys.toSet()),
     };
 
-    final rawTables = decoded['tables'];
-    if (rawTables is! Map<String, dynamic> ||
-        rawTables.keys.toSet().difference(expectedTables.toSet()).isNotEmpty ||
+    if (rawTables.keys.toSet().difference(expectedTables.toSet()).isNotEmpty ||
         expectedTables.any((table) => !rawTables.containsKey(table))) {
       throw const FormatException(
         'The data export does not contain all tables.',
@@ -555,13 +665,35 @@ class LocalDatabase {
     DatabaseExecutor database,
     Map<String, List<Map<String, Object?>>> tables,
   ) async {
+    final currentSettings = await _readVaultSettings(database);
+    final wasVaultSetupComplete = currentSettings?.setupComplete ?? false;
     for (final table in _tableOrder.reversed) {
-      await database.delete(table);
+      if (await _tableExists(database, table)) {
+        await database.delete(table);
+      }
     }
     for (final table in _tableOrder) {
-      for (final row in tables[table]!) {
+      if (!await _tableExists(database, table) ||
+          (wasVaultSetupComplete && _legacyTaskTables.contains(table))) {
+        continue;
+      }
+      for (final row in tables[table] ?? const []) {
         await database.insert(table, row);
       }
+    }
+    final restoredSettings = await _readVaultSettings(database);
+    final shouldDropLegacyTables =
+        wasVaultSetupComplete ||
+        (restoredSettings?.setupComplete == true &&
+            !_legacyTaskTables.any(tables.containsKey));
+    if (wasVaultSetupComplete && currentSettings != null) {
+      await database.update('app_settings', {
+        'vault_path': currentSettings.path,
+        'vault_setup_completed': 1,
+      }, where: 'id = 1');
+    }
+    if (shouldDropLegacyTables) {
+      await _dropLegacyTaskTables(database);
     }
   }
 
@@ -699,12 +831,17 @@ class LocalDatabase {
       );
     }
 
+    final isPreVaultDatabase =
+        currentVersion < _vaultStorageTransitionSchemaVersion;
+
     for (
       var oldVersion = currentVersion;
       oldVersion < _schemaVersion;
       oldVersion++
     ) {
-      await _createMigrationBackup(databasePath, oldVersion);
+      if (!isPreVaultDatabase) {
+        await _createMigrationBackup(databasePath, oldVersion);
+      }
 
       final database = await _databaseFactory.openDatabase(
         databasePath,
@@ -772,6 +909,10 @@ class LocalDatabase {
         await _createSchemaV8(database);
       case 8:
         await _createSchemaV9(database);
+      case 9:
+        await _createSchemaV10(database);
+      case 10:
+        await _createSchemaV11(database);
       default:
         throw StateError('No migration is defined from schema $oldVersion.');
     }
@@ -1114,8 +1255,73 @@ class LocalDatabase {
     ''');
   }
 
+  Future<void> _createSchemaV10(DatabaseExecutor database) async {
+    await database.execute('''
+      CREATE TABLE sessions_v10 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        task_id TEXT,
+        task_title TEXT NOT NULL,
+        mode TEXT NOT NULL CHECK (
+          mode IN ('pomodoro_work', 'short_break', 'long_break', 'stopwatch', 'countdown')
+        ),
+        target_seconds INTEGER,
+        status TEXT NOT NULL CHECK (status IN ('running', 'paused', 'completed')),
+        started_at TEXT NOT NULL,
+        active_since TEXT,
+        ended_at TEXT,
+        elapsed_seconds INTEGER NOT NULL DEFAULT 0 CHECK (elapsed_seconds >= 0),
+        CHECK (
+          (mode = 'stopwatch' AND target_seconds IS NULL) OR
+          (mode <> 'stopwatch' AND target_seconds IS NOT NULL AND target_seconds > 0)
+        ),
+        CHECK (
+          (status = 'running' AND active_since IS NOT NULL AND ended_at IS NULL) OR
+          (status = 'paused' AND active_since IS NULL AND ended_at IS NULL) OR
+          (status = 'completed' AND active_since IS NULL AND ended_at IS NOT NULL)
+        )
+      )
+    ''');
+    await database.execute('''
+      INSERT INTO sessions_v10 (
+        id, task_id, task_title, mode, target_seconds, status, started_at,
+        active_since, ended_at, elapsed_seconds
+      )
+      SELECT id, CAST(task_id AS TEXT), task_title, mode, target_seconds,
+        status, started_at, active_since, ended_at, elapsed_seconds
+      FROM sessions
+    ''');
+    await database.execute('DROP TABLE sessions');
+    await database.execute('ALTER TABLE sessions_v10 RENAME TO sessions');
+  }
+
+  Future<void> _createSchemaV11(DatabaseExecutor database) async {
+    final columns = (await database.rawQuery('PRAGMA table_info(app_settings)'))
+        .map((column) => column['name'])
+        .toSet();
+    if (!columns.contains('vault_path')) {
+      await database.execute('''
+        ALTER TABLE app_settings
+        ADD COLUMN vault_path TEXT
+      ''');
+    }
+    if (!columns.contains('vault_setup_completed')) {
+      await database.execute('''
+        ALTER TABLE app_settings
+        ADD COLUMN vault_setup_completed INTEGER NOT NULL DEFAULT 0
+          CHECK (vault_setup_completed IN (0, 1))
+      ''');
+    }
+  }
+
   static DatabaseFactory _createDesktopDatabaseFactory() {
     sqfliteFfiInit();
     return databaseFactoryFfi;
   }
+}
+
+class _VaultSettings {
+  const _VaultSettings({required this.path, required this.setupComplete});
+
+  final String? path;
+  final bool setupComplete;
 }
