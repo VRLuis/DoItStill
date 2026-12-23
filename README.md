@@ -12,36 +12,119 @@ A desktop focus app for Windows and Linux, combining task notes, focus sessions,
 
 Phase 0 product and platform decisions are recorded in the implementation plan and feature specifications. The generated Flutter desktop scaffold includes Windows and Linux runners, with the responsive app shell and feature boundaries in place. Flutter 3.50.3 / Dart 3.14.3 verified dependency resolution and the widget tests; the Linux debug bundle also built and launched after GTK 3 development files (`gtk3-devel`) were installed. GTK theme and cursor warnings appeared but did not prevent startup. Windows builds/launch and the broader Phase 1 toolchain checks remain unverified.
 
-## Development setup
+## Build and run tutorial
 
-Install Flutter 3.47.0 or newer (with Dart 3.14.0 or newer) and add its `bin`
-directory to your `PATH`. Enable the desktop target for the platform you are
-using (`flutter config --enable-linux-desktop` on Linux or
-`flutter config --enable-windows-desktop` on Windows). Linux builds require the
-Flutter Linux desktop toolchain and GTK 3 development files; on Fedora, the GTK
-package is `gtk3-devel`. From this directory, run:
+This section explains how to compile the source and create a release build for
+the desktop platform you are using. The commands below assume you have cloned
+the repository and opened a terminal in its root directory.
+
+### 1. Install the build tools
+
+- Install Flutter 3.47.0 or newer. It includes the Dart SDK (3.14.0 or newer is
+  required). Add Flutter's `bin` directory to your `PATH`.
+- On Windows, install Visual Studio with the **Desktop development with C++**
+  workload. Windows builds must be made on Windows.
+- On Linux, install the Flutter Linux desktop build tools and GTK 3 development
+  files. On Fedora, the GTK development package is `gtk3-devel`. Linux builds
+  must be made on Linux.
+
+Check that Flutter can find the required tools, then enable the desktop target
+for your operating system:
 
 ```sh
 flutter doctor -v
+```
+
+```sh
+# Linux
+flutter config --enable-linux-desktop
+
+# Windows (run on Windows)
+flutter config --enable-windows-desktop
+```
+
+### 2. Fetch dependencies and check the source
+
+Run these commands from the repository root. Dependency resolution downloads
+the packages listed in `pubspec.yaml`; formatting, analysis, and tests provide
+useful checks before building:
+
+```sh
 flutter pub get
 dart format --set-exit-if-changed lib test
 flutter analyze
 flutter test
 ```
 
-Run the app on the current desktop or build a release with:
+### 3. Run the app in debug mode (optional)
 
 ```sh
+# Linux
 flutter run -d linux
-flutter build linux --release
+
+# Windows (run on Windows)
 flutter run -d windows
+```
+
+### 4. Compile a release build
+
+Run the command for the current operating system:
+
+```sh
+# Linux
+flutter build linux --release
+
+# Windows (run on Windows)
 flutter build windows --release
 ```
 
-Windows targets can only be built on Windows. Linux builds require the Flutter
-Linux desktop toolchain and GTK development dependencies. See
-[`docs/architecture.md`](docs/architecture.md) for the Phase 1 feature
-boundaries and adapter contracts.
+The Linux release bundle is written to
+`build/linux/x64/release/bundle/`. The Windows executable and supporting files
+are written to `build/windows/x64/runner/Release/`. These are build outputs;
+use the packaging instructions below to create installable packages.
+
+### 5. Create an installer or RPM
+
+#### Windows installer
+
+Build the Windows release on Windows, install Inno Setup 6, then run its
+compiler from the repository root:
+
+```powershell
+iscc /DAppVersion=0.1.0 packaging\windows\doitstill.iss
+```
+
+The installer is written to `build\DoItStill-Setup-0.1.0.exe`. Pass the
+release version with `/DAppVersion=...` and keep it aligned with the version in
+`pubspec.yaml`. The installer includes the full Flutter release directory,
+creates a Start Menu shortcut, and offers an optional desktop shortcut.
+
+#### Fedora RPM
+
+On Fedora x86_64, install the RPM build tools and create the Linux release
+bundle first:
+
+```sh
+sudo dnf install rpm-build
+flutter build linux --release
+bash packaging/linux/build-rpm.sh
+```
+
+The script reads the app version and build number from `pubspec.yaml` and
+writes the RPM to `build/rpm/`. Install the exact filename printed by the
+script with `sudo dnf install ./build/rpm/<rpm-filename>`. To uninstall it,
+run `sudo dnf remove doitstill`.
+
+These personal-beta packages are unsigned and should be distributed privately.
+Windows may display a SmartScreen warning, and Fedora will not verify a package
+signature. Neither package has yet been confirmed through a clean-machine
+install/upgrade/uninstall test; user data should remain outside the application
+installation directory.
+
+See [`docs/architecture.md`](docs/architecture.md) for the feature boundaries
+and adapter contracts, and
+[`docs/features/11-packaging-and-publishing.md`](docs/features/11-packaging-and-publishing.md)
+for the current packaging and publishing plan.
 
 ## License
 

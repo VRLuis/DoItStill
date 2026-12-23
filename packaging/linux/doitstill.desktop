@@ -1,0 +1,11 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=DoItStill
+Comment=Tasks, notes, and focus sessions
+Exec=doitstill
+Icon=doitstill
+Terminal=false
+Categories=Office;
+StartupNotify=true
+StartupWMClass=com.doitstill.desktop
