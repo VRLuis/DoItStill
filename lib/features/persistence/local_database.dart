@@ -88,6 +88,7 @@ class LocalDatabase {
     'id': 1,
     'theme_preference': 'system',
     'notifications_enabled': 0,
+    // Keep retired mini-player fields for compatibility with existing data.
     'mini_player_left': null,
     'mini_player_top': null,
     'mini_player_width': 380.0,

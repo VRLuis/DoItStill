@@ -1,7 +1,7 @@
 # Desktop Integration Feasibility
 
-**Reviewed:** 2026-12-23  
-**Target:** Windows 11 and latest stable Fedora KDE, X11 and Wayland.
+- **Reviewed:** 2026-12-23
+- **Target:** Windows 11 and latest stable Fedora KDE, X11 and Wayland.
 
 This is a feasibility record, not a platform support claim. Flutter adapters are implemented and the Linux debug runner builds, but live behavior still needs to be verified on each target session before marking the Phase 1 prototype checklist complete.
 
