@@ -1,12 +1,12 @@
 import 'dart:ui' show Tristate;
 
-import 'package:do_right_now/app/main_shell.dart';
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/sessions/session_coordinator.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
-import 'package:do_right_now/features/sessions/session_settings_repository.dart';
-import 'package:do_right_now/features/tasks/task_repository.dart';
-import 'package:do_right_now/features/tasks/task_workspace.dart';
+import 'package:do_it_still/app/main_shell.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/sessions/session_coordinator.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/sessions/session_settings_repository.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/tasks/task_workspace.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

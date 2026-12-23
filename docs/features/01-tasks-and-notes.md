@@ -44,7 +44,7 @@
 ## Confirmed Decisions
 
 - Use one `<title-slug>.md` file per task in `Tasks/`, adding a numeric suffix when titles produce the same filename. Each file begins with a standard checkbox line and visible inline fields such as `id::`, `status::`, `priority::`, `due::`, `reminder::`, `project::`, `section::`, `tags::`, and `archived::`; the remaining Markdown is the task note body.
-- A checked checkbox represents completion; an unchecked task may use `status:: in-progress`. DoRightNow parses the fields itself and requires no Obsidian plugin.
+- A checked checkbox represents completion; an unchecked task may use `status:: in-progress`. DoItStill parses the fields itself and requires no Obsidian plugin.
 - Store project names, stable IDs, view modes, and board sections in individual Markdown files under `Projects/`; keep global editable task statuses in `Projects/Statuses.md`.
 - Refresh or reopen the vault to pick up external edits; live filesystem watching and old SQLite task migration are out of scope.
 - Start with editable **To do**, **In progress**, and **Done** states. Status names and ordering are edited in `Projects/Statuses.md`; task files refer to statuses by stable ID.

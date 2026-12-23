@@ -1,4 +1,4 @@
-import 'package:do_right_now/app/quick_task_capture_dialog.dart';
+import 'package:do_it_still/app/quick_task_capture_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

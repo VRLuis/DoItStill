@@ -20,11 +20,11 @@ than scaffolding empty packages for every feature specification.
   and recovery. The selected vault location is stored as an app preference;
   task and project files are owned by the Tasks and Notes feature.
 - **Preferences** owns shared settings values and persistence contracts,
-  including vault location, theme, notification, mini-player, and shortcut
+  including vault location, theme, notification, and shortcut
   settings; app composition, integrations, and persistence adapters depend on
   that feature.
 - **Desktop integrations** are adapters behind notification, global-shortcut,
-  tray, and mini-player contracts. Each reports unavailability or failure so
+  and tray contracts. Each reports unavailability or failure so
   core task, note, and timer behavior remains usable without it.
 - **Presentation** calls feature-facing application operations and renders
   their state. It does not issue SQL, calculate session time, or call OS plugins
@@ -59,8 +59,8 @@ continues to store session history and app/timer preferences.
 
 ## Current foundation
 
-`lib/main.dart` selects either the main app or a mini-player child window.
-`DoRightNowApp` opens SQLite for sessions and preferences, restores the
+`lib/main.dart` starts the main app directly.
+`DoItStillApp` opens SQLite for sessions and preferences, restores the
 remembered Markdown vault, and provides a `TaskStore` and optional desktop
 adapters to the responsive shell. Task files live in `Tasks/`; project,
 section, view, and editable status definitions live in `Projects/`. Task and
@@ -79,12 +79,12 @@ are rescanned at startup or through the workspace refresh action; no live
 filesystem watcher is used.
 
 `DesktopIntegrationCoordinator` owns the capability state and routes timer,
-tray, mini-player, notification, and quick-capture actions through feature
+tray, notification, and quick-capture actions through feature
 ports. Native integrations fail independently and retain in-app alternatives.
 The Linux debug runner builds and all automated tests pass, but native behavior
 has not yet been verified on Windows 11 or Fedora KDE X11/Wayland; no platform
 support claim is made until those checks are completed. Statistics and Extreme
 Focus Mode remain Version 2.0 features as specified.
 
-The Linux application identifier `com.dorightnow.desktop` is a provisional
+The Linux application identifier `com.doitstill.desktop` is a provisional
 development identifier and must be confirmed before release packaging.

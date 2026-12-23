@@ -74,7 +74,7 @@ class MarkdownTaskStore implements TaskStore, TaskDocumentLocationProvider {
     final probeFile = File(
       p.join(
         directory.path,
-        '.do-right-now-write-check-${_generateStableId()}.tmp',
+        '.doitstill-write-check-${_generateStableId()}.tmp',
       ),
     );
     try {

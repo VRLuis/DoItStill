@@ -12,8 +12,8 @@ class FlutterLocalNotificationsAdapter implements NotificationPort {
   }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
        _targetPlatform = targetPlatform ?? (() => defaultTargetPlatform);
 
-  static const _applicationName = 'DoRightNow';
-  static const _applicationUserModelId = 'com.dorightnow.desktop';
+  static const _applicationName = 'DoItStill';
+  static const _applicationUserModelId = 'com.doitstill.desktop';
   static const _applicationGuid = '8e2d29a4-4f3e-45bd-a9e1-41cda6b11b28';
   static const _snoozeActionId = 'snoozeTwoMinutes';
   static const _skipActionId = 'skip';

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:do_right_now/features/tasks/markdown_task_store.dart';
-import 'package:do_right_now/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/tasks/markdown_task_store.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 

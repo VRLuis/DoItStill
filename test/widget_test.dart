@@ -1,4 +1,4 @@
-import 'package:do_right_now/app/main_shell.dart';
+import 'package:do_it_still/app/main_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

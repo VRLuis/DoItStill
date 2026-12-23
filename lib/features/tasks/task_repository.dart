@@ -175,7 +175,7 @@ class TaskStoreConflictException implements Exception {
   final String path;
 
   String get userMessage =>
-      'This Markdown file changed outside DoRightNow: $path. Refresh the vault before saving.';
+      'This Markdown file changed outside DoItStill: $path. Refresh the vault before saving.';
 
   @override
   String toString() => userMessage;

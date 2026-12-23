@@ -7,7 +7,7 @@ import '../sessions/session_repository.dart';
 import 'desktop_integration_ports.dart';
 
 class NativeSystemTrayPort implements SystemTrayPort {
-  static const _iconAsset = 'assets/icons/tray_icon.png';
+  static const _iconAsset = 'assets/icons/logo.png';
 
   TrayIcon? _trayIcon;
   Menu? _menu;
@@ -48,12 +48,12 @@ class NativeSystemTrayPort implements SystemTrayPort {
       _iconImage = iconImage;
       _onAction = onAction;
       trayIcon.icon = iconImage;
-      trayIcon.setTitle('DoRightNow');
-      trayIcon.setTooltip('DoRightNow');
+      trayIcon.setTitle('DoItStill');
+      trayIcon.setTooltip('DoItStill');
 
       final statusItem = _createMenuItem('No active focus session');
       statusItem.isEnabled = false;
-      final openItem = _createMenuItem('Open DoRightNow');
+      final openItem = _createMenuItem('Open DoItStill');
       final pauseResumeItem = _createMenuItem('Pause focus timer');
       pauseResumeItem.isEnabled = false;
       final quitItem = _createMenuItem('Quit');

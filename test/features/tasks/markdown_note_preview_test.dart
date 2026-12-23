@@ -1,4 +1,4 @@
-import 'package:do_right_now/features/tasks/markdown_note_preview.dart';
+import 'package:do_it_still/features/tasks/markdown_note_preview.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

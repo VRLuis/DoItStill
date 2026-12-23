@@ -1,15 +1,15 @@
 import 'dart:io';
 
-import 'package:do_right_now/app/do_right_now_app.dart';
-import 'package:do_right_now/app/main_shell.dart';
-import 'package:do_right_now/features/desktop_integrations/unavailable_desktop_integration_adapters.dart';
-import 'package:do_right_now/features/persistence/local_database.dart';
-import 'package:do_right_now/features/sessions/session_coordinator.dart';
-import 'package:do_right_now/features/sessions/session_repository.dart';
-import 'package:do_right_now/features/sessions/session_settings_repository.dart';
-import 'package:do_right_now/features/tasks/task_repository.dart';
-import 'package:do_right_now/features/preferences/theme_preference.dart';
-import 'package:do_right_now/features/preferences/vault_location_preference.dart';
+import 'package:do_it_still/app/do_it_still_app.dart';
+import 'package:do_it_still/app/main_shell.dart';
+import 'package:do_it_still/features/desktop_integrations/unavailable_desktop_integration_adapters.dart';
+import 'package:do_it_still/features/persistence/local_database.dart';
+import 'package:do_it_still/features/sessions/session_coordinator.dart';
+import 'package:do_it_still/features/sessions/session_repository.dart';
+import 'package:do_it_still/features/sessions/session_settings_repository.dart';
+import 'package:do_it_still/features/tasks/task_repository.dart';
+import 'package:do_it_still/features/preferences/theme_preference.dart';
+import 'package:do_it_still/features/preferences/vault_location_preference.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -20,10 +20,15 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      DoRightNowApp(localDatabase: _FailingLocalDatabase()),
+      DoItStillApp(localDatabase: _FailingLocalDatabase()),
     );
     await tester.pumpAndSettle();
 
+    expect(
+      tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
+      'DoItStill',
+    );
+    expect(find.text('DoItStill'), findsOneWidget);
     expect(find.text('Inbox view'), findsOneWidget);
     expect(find.text(_openError.userMessage), findsOneWidget);
     expect(find.textContaining('private database details'), findsNothing);
@@ -31,7 +36,7 @@ void main() {
 
   testWidgets('uses a pointer cursor for themed buttons', (tester) async {
     await tester.pumpWidget(
-      DoRightNowApp(localDatabase: _FailingLocalDatabase()),
+      DoItStillApp(localDatabase: _FailingLocalDatabase()),
     );
     final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
     final buttonStyles = [
@@ -54,7 +59,7 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      DoRightNowApp(localDatabase: _FailingLocalDatabase()),
+      DoItStillApp(localDatabase: _FailingLocalDatabase()),
     );
     final theme = tester.widget<MaterialApp>(find.byType(MaterialApp)).theme!;
 
@@ -69,6 +74,7 @@ void main() {
     expect(theme.listTileTheme.mouseCursor, WidgetStateMouseCursor.clickable);
 
     await tester.pumpWidget(const MaterialApp(home: MainShell()));
+    expect(find.byKey(const Key('doitstill-logo')), findsOneWidget);
     final inboxCursor = tester.widget<MouseRegion>(
       find.byKey(const Key('navigation-destination-cursor-Inbox')),
     );
@@ -90,11 +96,10 @@ void main() {
     });
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
         sessionCoordinatorFactory: _emptySessionCoordinatorFactory,
-        miniPlayerPort: UnavailableMiniPlayerPort(),
         systemTrayPort: UnavailableSystemTrayPort(),
         globalShortcutPort: UnavailableGlobalShortcutPort(),
       ),
@@ -106,12 +111,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Notifications'), findsOneWidget);
-    expect(find.text('Mini-player'), findsOneWidget);
+    expect(find.text('Mini-player'), findsNothing);
     expect(find.text('System tray'), findsOneWidget);
     expect(find.text('Global shortcut'), findsOneWidget);
     expect(
       find.text('This desktop integration is not configured on this platform.'),
-      findsNWidgets(3),
+      findsNWidgets(2),
     );
     expect(
       find.text(
@@ -148,7 +153,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: supportDirectory),
         vaultDirectoryPicker: picker,
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
@@ -160,6 +165,7 @@ void main() {
       find.byKey(const Key('vault-choose-folder-button')),
     );
     expect(find.text('Connect a Markdown vault'), findsOneWidget);
+    expect(find.byKey(const Key('doitstill-logo')), findsOneWidget);
     expect(find.textContaining('without a backup'), findsOneWidget);
 
     final chooseVaultButton = find.byKey(
@@ -233,7 +239,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: supportDirectory),
         vaultTaskStoreFactory: _unavailableVaultTaskStoreFactory,
         sessionCoordinatorFactory: _emptySessionCoordinatorFactory,
@@ -268,7 +274,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: supportDirectory),
         vaultDirectoryPicker: _FixedVaultPicker(vaultDirectory.path),
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
@@ -340,7 +346,7 @@ void main() {
     expect(migrationBackups, isEmpty);
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: supportDirectory),
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
         sessionCoordinatorFactory: _emptySessionCoordinatorFactory,
@@ -365,7 +371,7 @@ void main() {
     });
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
         sessionCoordinatorFactory: _emptySessionCoordinatorFactory,
@@ -413,7 +419,7 @@ void main() {
       );
 
       await tester.pumpWidget(
-        DoRightNowApp(
+        DoItStillApp(
           localDatabase: LocalDatabase(supportDirectory: temporaryDirectory),
           vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
         ),
@@ -478,7 +484,7 @@ void main() {
     addTearDown(() => temporaryDirectory.delete(recursive: true));
 
     await tester.pumpWidget(
-      DoRightNowApp(
+      DoItStillApp(
         localDatabase: localDatabase,
         vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
       ),
@@ -533,7 +539,7 @@ Future<void> _restartApp(
     () => Future<void>.delayed(const Duration(milliseconds: 100)),
   );
   await tester.pumpWidget(
-    DoRightNowApp(
+    DoItStillApp(
       localDatabase: LocalDatabase(supportDirectory: supportDirectory),
       vaultTaskStoreFactory: _emptyVaultTaskStoreFactory,
       sessionCoordinatorFactory: _emptySessionCoordinatorFactory,

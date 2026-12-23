@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_logo.dart';
+
 class VaultSetupScreen extends StatelessWidget {
   const VaultSetupScreen({
     required this.isInitialSetup,
@@ -38,6 +40,19 @@ class VaultSetupScreen extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        Row(
+                          children: [
+                            const AppLogo(size: 40),
+                            const SizedBox(width: 12),
+                            Text(
+                              'DoItStill',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
                         Icon(
                           isUnavailable
                               ? Icons.folder_off_outlined
@@ -55,7 +70,7 @@ class VaultSetupScreen extends StatelessWidget {
                         const SizedBox(height: 10),
                         Text(
                           isUnavailable
-                              ? 'Choose an accessible vault folder to continue. DoRightNow will not fall back to old SQLite tasks.'
+                              ? 'Choose an accessible vault folder to continue. DoItStill will not fall back to old SQLite tasks.'
                               : 'Keep your tasks readable and editable as ordinary Markdown files in an Obsidian vault.',
                           style: theme.textTheme.bodyLarge?.copyWith(
                             color: colorScheme.onSurfaceVariant,

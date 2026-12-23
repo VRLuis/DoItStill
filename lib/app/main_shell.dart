@@ -12,6 +12,7 @@ import '../features/sessions/session_coordinator.dart';
 import '../features/sessions/session_repository.dart';
 import '../features/tasks/task_repository.dart';
 import '../features/tasks/task_workspace.dart';
+import 'app_logo.dart';
 import 'persistence_actions_dialog.dart';
 
 class MainShell extends StatefulWidget {
@@ -100,23 +101,6 @@ class _MainShellState extends State<MainShell> {
     _schedulePersistenceError();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncMiniPlayerTheme();
-  }
-
-  void _syncMiniPlayerTheme() {
-    final coordinator = widget.desktopIntegrationCoordinator;
-    if (coordinator == null) {
-      return;
-    }
-    final isDarkTheme = Theme.of(context).brightness == Brightness.dark;
-    if (coordinator.state.isDarkTheme != isDarkTheme) {
-      unawaited(coordinator.updateMiniPlayerTheme(isDarkTheme));
-    }
-  }
-
   void _schedulePersistenceError() {
     final message = widget.persistenceErrorMessage;
     if (message == null || message == _presentedPersistenceError) {
@@ -149,29 +133,6 @@ class _MainShellState extends State<MainShell> {
     );
   }
 
-  Widget _buildMiniPlayerButton() {
-    final coordinator = widget.desktopIntegrationCoordinator;
-    if (coordinator == null) {
-      return const SizedBox.shrink();
-    }
-    return StreamBuilder<DesktopIntegrationState>(
-      stream: coordinator.stateChanges,
-      initialData: coordinator.state,
-      builder: (context, snapshot) {
-        final capability = (snapshot.data ?? coordinator.state).capability(
-          DesktopIntegrationCapability.miniPlayer,
-        );
-        return IconButton(
-          tooltip: capability.isAvailable
-              ? 'Open mini-player'
-              : 'Mini-player unavailable',
-          onPressed: capability.isAvailable ? _openMiniPlayer : null,
-          icon: const Icon(Icons.picture_in_picture_alt_outlined),
-        );
-      },
-    );
-  }
-
   Widget _buildQuickCaptureButton() {
     if (widget.onQuickCaptureRequested == null) {
       return const SizedBox.shrink();
@@ -197,18 +158,6 @@ class _MainShellState extends State<MainShell> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Quick capture could not be opened.')),
-        );
-      }
-    }
-  }
-
-  Future<void> _openMiniPlayer() async {
-    try {
-      await widget.desktopIntegrationCoordinator?.openMiniPlayer();
-    } on Object {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('The mini-player could not be opened.')),
         );
       }
     }
@@ -297,7 +246,7 @@ class _MainShellState extends State<MainShell> {
       builder: (context) => AlertDialog(
         title: const Text('Enable work notifications?'),
         content: const Text(
-          'DoRightNow will show a silent notification when a Pomodoro work '
+          'DoItStill will show a silent notification when a Pomodoro work '
           'interval ends. Notifications never include task names. Your '
           'operating system can still block delivery in its notification '
           'settings; the in-app completion notice will remain available.',
@@ -334,7 +283,6 @@ class _MainShellState extends State<MainShell> {
   String _capabilityLabel(DesktopIntegrationCapability capability) =>
       switch (capability) {
         DesktopIntegrationCapability.notifications => 'Notifications',
-        DesktopIntegrationCapability.miniPlayer => 'Mini-player',
         DesktopIntegrationCapability.systemTray => 'System tray',
         DesktopIntegrationCapability.globalShortcut => 'Global shortcut',
       };
@@ -458,30 +406,14 @@ class _MainShellState extends State<MainShell> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: Theme.of(context).colorScheme.primary
-                              .withValues(alpha: 0.2),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.center_focus_strong_rounded,
-                        color: Theme.of(context).colorScheme.primary,
-                        size: 20,
-                      ),
-                    ),
+                    const AppLogo(size: 36),
                     const SizedBox(width: 10),
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         Text(
-                          'DoRightNow',
+                          'DoItStill',
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(
                                 fontSize: 15,
@@ -530,7 +462,6 @@ class _MainShellState extends State<MainShell> {
             actions: [
               if (isCompact) _buildQuickCaptureButton(),
               _buildDesktopIntegrationStatusButton(),
-              _buildMiniPlayerButton(),
               if (widget.onThemePreferenceChanged != null)
                 PopupMenuButton<AppThemePreference>(
                   tooltip: 'Theme preference: ${widget.themePreference.label}',

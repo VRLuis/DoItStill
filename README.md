@@ -1,4 +1,4 @@
-# DoRightNow
+# DoItStill
 
 A desktop focus app for Windows and Linux, combining task notes, focus sessions, and optional desktop integrations.
 
@@ -42,3 +42,9 @@ Windows targets can only be built on Windows. Linux builds require the Flutter
 Linux desktop toolchain and GTK development dependencies. See
 [`docs/architecture.md`](docs/architecture.md) for the Phase 1 feature
 boundaries and adapter contracts.
+
+## License
+
+This project is licensed under the GNU General Public License, version 3 or (at
+your option) any later version. See [`LICENSE`](LICENSE) for the full license
+text.

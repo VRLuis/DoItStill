@@ -7,14 +7,12 @@ import 'package:window_manager/window_manager.dart';
 
 import '../features/desktop_integrations/desktop_integration_coordinator.dart';
 import '../features/desktop_integrations/desktop_integration_ports.dart';
-import '../features/desktop_integrations/desktop_multi_window_mini_player_port.dart';
 import '../features/desktop_integrations/file_selector_vault_directory_picker.dart';
 import '../features/desktop_integrations/flutter_local_notifications_adapter.dart';
 import '../features/desktop_integrations/native_global_shortcut_port.dart';
 import '../features/desktop_integrations/native_system_tray_port.dart';
 import '../features/persistence/local_database.dart';
 import '../features/persistence/sqlite_global_shortcut_preference_store.dart';
-import '../features/persistence/sqlite_mini_player_preference_store.dart';
 import '../features/persistence/sqlite_notification_preference_store.dart';
 import '../features/persistence/sqlite_theme_preference_store.dart';
 import '../features/persistence/sqlite_vault_location_preference_store.dart';
@@ -32,12 +30,11 @@ import 'vault_setup_screen.dart';
 typedef VaultTaskStoreFactory = TaskStore Function(Directory vaultDirectory);
 typedef SessionCoordinatorFactory = SessionCoordinator Function();
 
-class DoRightNowApp extends StatefulWidget {
-  const DoRightNowApp({
+class DoItStillApp extends StatefulWidget {
+  const DoItStillApp({
     super.key,
     this.localDatabase,
     this.notificationPort,
-    this.miniPlayerPort,
     this.systemTrayPort,
     this.globalShortcutPort,
     this.vaultDirectoryPicker,
@@ -47,7 +44,6 @@ class DoRightNowApp extends StatefulWidget {
 
   final LocalDatabase? localDatabase;
   final NotificationPort? notificationPort;
-  final MiniPlayerPort? miniPlayerPort;
   final SystemTrayPort? systemTrayPort;
   final GlobalShortcutPort? globalShortcutPort;
   final VaultDirectoryPicker? vaultDirectoryPicker;
@@ -55,10 +51,10 @@ class DoRightNowApp extends StatefulWidget {
   final SessionCoordinatorFactory? sessionCoordinatorFactory;
 
   @override
-  State<DoRightNowApp> createState() => _DoRightNowAppState();
+  State<DoItStillApp> createState() => _DoItStillAppState();
 }
 
-class _DoRightNowAppState extends State<DoRightNowApp> {
+class _DoItStillAppState extends State<DoItStillApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   late final LocalDatabase _localDatabase;
   Database? _database;
@@ -207,8 +203,6 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
         sessionCoordinator: sessionCoordinator,
         notificationPort:
             widget.notificationPort ?? FlutterLocalNotificationsAdapter(),
-        miniPlayerPort:
-            widget.miniPlayerPort ?? DesktopMultiWindowMiniPlayerPort(),
         systemTrayPort: widget.systemTrayPort ?? NativeSystemTrayPort(),
         globalShortcutPort:
             widget.globalShortcutPort ?? NativeGlobalShortcutPort(),
@@ -217,10 +211,6 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
           database: database,
         ),
         notificationPreferenceStore: SqliteNotificationPreferenceStore(
-          localDatabase: _localDatabase,
-          database: database,
-        ),
-        miniPlayerPreferenceStore: SqliteMiniPlayerPreferenceStore(
           localDatabase: _localDatabase,
           database: database,
         ),
@@ -379,7 +369,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
             content: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
               child: Text(
-                'DoRightNow will use this vault: $vaultPath\n\n'
+                'DoItStill will use this vault: $vaultPath\n\n'
                 'Continuing permanently deletes existing SQLite tasks and '
                 'past focus sessions without creating a backup. App '
                 'preferences and timer settings will be kept.',
@@ -494,7 +484,7 @@ class _DoRightNowAppState extends State<DoRightNowApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       navigatorKey: _navigatorKey,
-      title: 'DoRightNow',
+      title: 'DoItStill',
       debugShowCheckedModeBanner: false,
       theme: _buildTheme(Brightness.light),
       darkTheme: _buildTheme(Brightness.dark),

@@ -1,4 +1,4 @@
-# DoRightNow Implementation Plan
+# DoItStill Implementation Plan
 
 This is the progress checklist for developing the app in this repository. Work through the phases in order unless a dependency or documented decision requires a change. The feature specifications and product vision linked below remain the detailed sources of product scope and acceptance criteria.
 
@@ -29,7 +29,7 @@ Record decisions in the relevant specification before implementing behavior that
 - [x] Tasks and notes (`01-tasks-and-notes.md`): define task states, deletion/archive behavior and its effect on sessions, priority levels/order, date and time-zone semantics, reminder recurrence, tags/projects, “Upcoming,” and Markdown editing/rendering scope.
 - [x] Timer and sessions (`02-timer-and-sessions.md`): define task switching during a session, cancel/discard behavior, Pomodoro defaults and long-break cycle, recorded-time precision/rounding, and sessions that end while the app is closed.
 - [x] Notifications and breaks (`03-notifications-and-breaks.md`): define permission behavior, notification text/sound/privacy/actions, behavior while minimized/closed or suspended, and record a provisional integration candidate for Phase 1 validation.
-- [x] Mini player (`04-mini-player.md`): define movement/resizing/docking/persistence, controls, transparency/theme behavior, and platform-specific fallback behavior.
+- [x] Mini player (`04-mini-player.md`): record deferral from the current MVP; retain the specification for future consideration.
 - [x] System tray (`05-system-tray.md`): define displayed status, menu actions, main-window close behavior, and required support/extension limitations.
 - [x] Global shortcuts (`06-global-shortcuts.md`): choose the default and customizability, quick-capture fields, conflict handling, and platform-specific availability/fallbacks.
 - [x] Interface and navigation (`07-interface-and-navigation.md`): define small-window/scaling/accessibility behavior, Statistics-filter MVP visibility, Inbox/empty-state behavior, and theme preference behavior.
@@ -56,9 +56,6 @@ Record decisions in the relevant specification before implementing behavior that
 - [ ] Prototype and verify the system tray on Windows 11.
 - [ ] Prototype and verify the system tray on Fedora KDE X11.
 - [ ] Prototype and verify the system tray on Fedora KDE Wayland.
-- [ ] Prototype and verify always-on-top mini-player behavior on Windows 11.
-- [ ] Prototype and verify always-on-top mini-player behavior on Fedora KDE X11.
-- [ ] Prototype and verify always-on-top mini-player behavior on Fedora KDE Wayland.
 - [x] Record graceful-fallback requirements for unavailable integrations in the feature specifications; see specifications 03–06.
 - [ ] Record platform capabilities and limitations found by the integration prototypes, and agree on any additional fallbacks.
 - [x] Record preliminary package/service feasibility findings and explicitly list the still-pending integration prototypes. See [`docs/platform-integration-feasibility.md`](docs/platform-integration-feasibility.md); this does not complete the platform prototype items above.
@@ -123,11 +120,7 @@ Specification: [Notifications and Breaks](docs/features/03-notifications-and-bre
 
 Specification: [Floating Mini Player](docs/features/04-mini-player.md).
 
-- [x] Implement opening and closing the compact floating window from the main app.
-- [x] Show the active task and remaining time and reflect task/timer state changes.
-- [x] Apply approved always-on-top, transparency, controls, sizing, and persistence behavior where supported.
-- [x] Provide an understandable fallback when the OS/window manager cannot provide a requested property.
-- [ ] Verify on Windows and each supported Linux session, explicitly recording Wayland limitations.
+- Deferred from the current MVP. The implementation and focused tests were removed on 2026-12-23; legacy preference columns remain in SQLite for compatibility with existing user data.
 
 ### System tray
 
@@ -163,7 +156,7 @@ Specification: [Global Keyboard Shortcuts](docs/features/06-global-shortcuts.md)
 | 01 — Tasks and notes | Task repository/workspace, Markdown preview, and title-shortcut tests | None known in the automated local workflow. |
 | 02 — Timer and sessions | Session repository/coordinator/settings and workspace tests | Native app lifecycle beyond the previously recorded Linux launch smoke remains unverified on Windows. |
 | 03 — Notifications and breaks | Integration coordinator and notification preference-store tests | Live delivery, permissions, action callbacks, and lifecycle on target platforms. |
-| 04 — Mini player | Window configuration/surface and preference-store tests | Native window behavior and requested properties on target platforms. |
+| 04 — Mini player | Not currently implemented; historical tests were removed | Deferred from the current MVP. |
 | 05 — System tray | Integration coordinator tests with test adapters | Native icon/menu behavior on target platforms. |
 | 06 — Global shortcuts | Coordinator, quick-capture dialog, and shortcut preference-store tests | OS registration and activation on target platforms. |
 | 07 — Interface and navigation | App and task-workspace widget tests | Manual acceptance on target platforms. |

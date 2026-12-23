@@ -425,7 +425,7 @@ class _TaskWorkspaceState extends State<TaskWorkspace> {
             title: const Text('Discard unsaved task changes?'),
             content: const Text(
               'Refreshing reloads tasks and notes from Markdown files. '
-              'Unsaved changes in DoRightNow will be discarded.',
+              'Unsaved changes in DoItStill will be discarded.',
             ),
             actions: [
               TextButton(
