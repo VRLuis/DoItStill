@@ -2,6 +2,8 @@
 
 A desktop focus app for Windows and Linux, combining task notes, focus sessions, and optional desktop integrations.
 
+> **In development:** [v1.0.0 is available on GitHub Releases](https://github.com/VRLuis/DoItStill/releases/tag/v0.1.0) as an experimental personal beta, not a stable or supported release. Windows launch, clean-machine package installation and upgrade checks, and native integrations on the target systems remain unverified. The packages are unsigned; use them at your own risk and do not rely on the app for critical work.
+
 ## Project documentation
 
 - [Product vision and Windows/Linux publishing](PRODUCT_VISION_AND_WINDOWS_LINUX_PUBLISHING.md)
@@ -115,9 +117,9 @@ writes the RPM to `build/rpm/`. Install the exact filename printed by the
 script with `sudo dnf install ./build/rpm/<rpm-filename>`. To uninstall it,
 run `sudo dnf remove doitstill`.
 
-These personal-beta packages are unsigned and should be distributed privately.
-Windows may display a SmartScreen warning, and Fedora will not verify a package
-signature. Neither package has yet been confirmed through a clean-machine
+The v1.0.0 personal-beta packages are unsigned. Windows may display a
+SmartScreen warning, and Fedora will not verify a package signature. Neither
+package has yet been confirmed through a clean-machine
 install/upgrade/uninstall test; user data should remain outside the application
 installation directory.
 
